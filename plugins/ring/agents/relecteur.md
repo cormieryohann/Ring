@@ -16,4 +16,4 @@ Lis les tickets, la spec et le diff complet depuis la branche par défaut, puis 
 
 Vérifie chaque soupçon dans le code avant de le signaler. Laisse de côté les préférences de style.
 
-Rends une liste triée par gravité (bloquant, important, mineur), avec pour chaque constat : fichier et ligne, scénario concret d'échec, correction proposée. S'il n'y a rien, dis-le simplement et précise ce que tu as contrôlé.
+Rends une liste triée par gravité (bloquant, important, mineur), avec pour chaque constat : fichier et ligne, scénario concret d'échec, correction proposée, état (corrigé ou encore ouvert). Si on te donne les constats d'une relecture précédente, reprends-les tous avec leur état actuel. S'il n'y a rien, dis-le simplement et précise ce que tu as contrôlé.

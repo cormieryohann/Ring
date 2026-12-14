@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { raison } from '../plugins/ring/scripts/garde-humaine.mjs';
-import { empreinte, executer, ordonner, verifierDecoupage } from '../plugins/ring/scripts/ring.mjs';
+import { LABELS, blocConstats, empreinte, executer, ordonner, poserConstats, verifierConstats, verifierDecoupage } from '../plugins/ring/scripts/ring.mjs';
 
 /** Faux GitHub en mémoire, avec la même forme de JSON que gh. */
-function fauxGitHub() {
+function fauxGitHub({ login = 'alice', labels = Object.keys(LABELS), droit = 'WRITE' } = {}) {
   const issues = new Map();
+  const prs = new Map();
+  const appels = [];
+  const robot = login.endsWith('[bot]');
   let dernier = 0;
   let panneApres = Infinity;
   const vue = (n) => {
@@ -20,8 +25,28 @@ function fauxGitHub() {
     return dernier;
   };
   const gh = async (args, entree) => {
+    appels.push(args.join(' '));
     const option = (nom) => (args.includes(nom) ? args[args.indexOf(nom) + 1] : undefined);
-    const [, action, numero] = args;
+    const [objet, action, numero] = args;
+    if (objet === 'auth') return '';
+    if (objet === 'repo') return JSON.stringify({ nameWithOwner: 'o/r', hasIssuesEnabled: true, isEmpty: false, viewerPermission: droit });
+    if (objet === 'label') {
+      if (action === 'list') return JSON.stringify(labels.map((name) => ({ name })));
+      assert.ok(!labels.includes(numero), 'label déjà présent');
+      labels.push(numero);
+      return '';
+    }
+    if (objet === 'api') {
+      if (action === 'graphql') return login;
+      const n = Number(/pulls\/(\d+)$/.exec(args[3])[1]);
+      assert.deepEqual(args, ['api', '--method', 'PATCH', `repos/{owner}/{repo}/pulls/${n}`, '-F', 'body=@-', '--silent']);
+      prs.get(n).body = entree;
+      return '';
+    }
+    if (objet === 'pr') {
+      if (!prs.has(Number(numero))) throw new Error('pull request introuvable');
+      return JSON.stringify(prs.get(Number(numero)));
+    }
     if (action === 'list') {
       // Le vrai filtre --label est en retard de plusieurs secondes : Ring ne doit pas s'y fier.
       assert.ok(!args.includes('--label') && !args.includes('--search'));
@@ -46,13 +71,18 @@ function fauxGitHub() {
       return `https://github.com/o/r/issues/${n}`;
     }
     const issue = issues.get(Number(numero));
-    if (action === 'view') return JSON.stringify({ body: issue.corps, comments: issue.commentaires });
-    if (action === 'comment') issue.commentaires.push({ authorAssociation: 'OWNER', body: entree });
-    else if (action === 'edit') issue.labels.push(option('--add-label'));
-    else throw new Error(`Commande inattendue : ${args.join(' ')}`);
+    if (action === 'view') return JSON.stringify({ ...vue(Number(numero)), labels: issue.labels.map((name) => ({ name })), body: issue.corps, comments: issue.commentaires });
+    if (action === 'comment') issue.commentaires.push({ authorAssociation: robot ? 'NONE' : 'OWNER', body: entree });
+    else if (action === 'edit' && option('--add-assignee')) {
+      if (robot) throw new Error(`'${login}' not found`);
+      issue.assignes.push(login);
+    } else if (action === 'edit') {
+      assert.ok(labels.includes(option('--add-label')), 'label inexistant');
+      issue.labels.push(option('--add-label'));
+    } else throw new Error(`Commande inattendue : ${args.join(' ')}`);
     return '';
   };
-  return { gh, issues, creer, panne: (n) => (panneApres = n) };
+  return { gh, issues, prs, appels, labels, creer, panne: (n) => (panneApres = n) };
 }
 
 const decoupage = (projet) => ({
@@ -82,8 +112,8 @@ async function avecFichier(contenu, action) {
   }
 }
 
-async function projetApprouve() {
-  const g = fauxGitHub();
+async function projetApprouve(options) {
+  const g = fauxGitHub(options);
   const projet = g.creer('Todo', 'ring:projet');
   const spec = g.creer('Spec', 'ring:spec', { parent: projet, corps: 'v1' });
   const maquette = g.creer('Maquette', 'ring:maquette', { parent: projet, corps: 'sha abc' });
@@ -209,4 +239,360 @@ test('le hook demande l\'accord pour les actes humains seulement', () => {
     assert.equal(raison(c, oui), null, c);
   }
   assert.equal(raison('gh pr merge 4', non), null);
+});
+
+// ---------- État en données ----------
+
+const enDonnees = async (g, ...args) => JSON.parse(await executer(['statut', ...args, '--json'], g.gh));
+
+test('statut --json suit un projet de la première décision à la clôture', async () => {
+  const g = fauxGitHub();
+  assert.deepEqual(await enDonnees(g), { version: 1, projets: [], illisibles: [] });
+  g.creer('Todo', 'ring:projet');
+  const base = g.creer('Quelle base ?', 'ring:decision', { parent: 1, assignes: ['alice'] });
+  g.creer('Quel schéma ?', 'ring:decision', { parent: 1, bloque: [base] });
+  let [p] = (await enDonnees(g)).projets;
+  assert.deepEqual([p.numero, p.titre, p.etape], [1, 'Todo', 'wayfinder']);
+  assert.deepEqual(p.decisions[0], { numero: 2, titre: 'Quelle base ?', url: 'https://github.com/o/r/issues/2', etat: 'ouverte', bloqueurs: [], assignes: ['alice'], commence: true });
+  assert.deepEqual(p.decisions[1].bloqueurs, [{ numero: 2, titre: 'Quelle base ?', url: 'https://github.com/o/r/issues/2', ouvert: true }]);
+  assert.deepEqual(p.spec, { approbation: 'absente', issue: null });
+  assert.deepEqual(p.prochaineAction, { type: 'lancer', commandes: ['/ring:wayfinder 1'], texte: '/ring:wayfinder 1' });
+
+  for (const n of [2, 3]) g.issues.get(n).etat = 'CLOSED';
+  const spec = g.creer('Spec', 'ring:spec', { parent: 1, corps: 'v1' });
+  [p] = (await enDonnees(g, '1')).projets;
+  assert.equal(p.decisions[1].etat, 'prise');
+  assert.equal(p.decisions[1].bloqueurs[0].ouvert, false);
+  assert.deepEqual(p.spec, { approbation: 'en-attente', issue: { numero: spec, titre: 'Spec', url: `https://github.com/o/r/issues/${spec}` } });
+  await executer(['approuver', String(spec)], g.gh);
+  [p] = (await enDonnees(g)).projets;
+  assert.deepEqual([p.etape, p.spec.approbation], ['maquette', 'valide']);
+  g.issues.get(spec).corps = 'v2';
+  [p] = (await enDonnees(g)).projets;
+  assert.deepEqual([p.etape, p.spec.approbation], ['wayfinder', 'modifiee']);
+
+  g.issues.get(1).etat = 'CLOSED';
+  assert.deepEqual((await enDonnees(g)).projets, []);
+  [p] = (await enDonnees(g, '1')).projets;
+  assert.deepEqual([p.etape, p.prochaineAction.type], ['termine', 'aucune']);
+});
+
+test('statut --json décrit les épiques, leurs bloqueurs et leur avancement', async () => {
+  const g = await projetApprouve();
+  assert.equal((await enDonnees(g)).projets[0].etape, 'tickets');
+  await avecFichier(decoupage(1), (f) => executer(['publier', f], g.gh));
+  const [gerer, creer, modifier, partager] = ['Gérer', 'Créer', 'Modifier', 'Partager'].map((x) => numeroDe(g, x));
+  const lire = async () => {
+    const [p] = (await enDonnees(g)).projets;
+    return { p, situations: p.epiques.map((e) => [e.numero, e.situation, e.tickets.faits, e.tickets.total]) };
+  };
+  let { p, situations } = await lire();
+  assert.deepEqual(situations, [[gerer, 'prete', 0, 2], [partager, 'bloquee', 0, 1]]);
+  assert.equal(p.epiques[1].bloqueurs[0].numero, gerer);
+  assert.deepEqual(p.prochaineAction.commandes, [`/ring:epique ${gerer}`]);
+  g.issues.get(gerer).assignes.push('alice');
+  g.issues.get(creer).labels.push('ring:a-relire');
+  ({ situations } = await lire());
+  assert.deepEqual(situations[0], [gerer, 'en-cours', 1, 2]);
+  g.issues.get(modifier).labels.push('ring:a-relire');
+  ({ p, situations } = await lire());
+  assert.equal(situations[0][1], 'a-relire');
+  assert.equal(p.prochaineAction.type, 'fusionner');
+  for (const n of [gerer, partager]) g.issues.get(n).etat = 'CLOSED';
+  ({ p, situations } = await lire());
+  assert.deepEqual([p.etape, p.prochaineAction.type, situations[0][1]], ['a-cloturer', 'cloturer', 'terminee']);
+});
+
+test('un projet illisible ne cache pas les autres, et l\'erreur reste visible', async () => {
+  const g = fauxGitHub();
+  g.creer('Sain', 'ring:projet');
+  g.creer('Abîmé', 'ring:projet');
+  for (const titre of ['Spec A', 'Spec B']) g.creer(titre, 'ring:spec', { parent: 2 });
+  await assert.rejects(executer(['statut', '--json'], g.gh), (e) => {
+    const s = JSON.parse(e.sortie);
+    assert.equal(e.code, 2);
+    assert.deepEqual(s.projets.map((p) => p.numero), [1]);
+    assert.deepEqual([s.illisibles[0].numero, /Plusieurs issues/.test(s.illisibles[0].erreur)], [2, true]);
+    return true;
+  });
+  const sansSortie = (motif) => (e) => motif.test(e.message) && e.code === 1 && e.sortie === undefined;
+  await assert.rejects(executer(['statut', '2', '--json'], g.gh), sansSortie(/Plusieurs issues/));
+  await assert.rejects(executer(['statut', '--json', '9'], g.gh), sansSortie(/n'est pas un projet Ring/));
+  await assert.rejects(executer(['statut', '--jsno'], g.gh), /Numéro de projet attendu/);
+  await assert.rejects(executer(['statut'], g.gh), /Plusieurs issues/);
+});
+
+test('la sortie texte de statut est inchangée', async () => {
+  const g = await projetApprouve();
+  await avecFichier(decoupage(1), (f) => executer(['publier', f], g.gh));
+  g.issues.get(4).assignes.push('alice');
+  assert.equal(
+    await executer(['statut'], g.gh),
+    [
+      '# Todo (#1)',
+      'https://github.com/o/r/issues/1',
+      'Décisions : 0/0 prises',
+      'Spec : approuvée (#2)',
+      'Maquette : approuvée (#3)',
+      'Épiques : 0/2 terminées',
+      '  - Gérer (#4) : 0/2 tickets, en cours (alice)',
+      '  - Partager (#7) : 0/1 tickets, attend Gérer (#4)',
+      'Prochaine action : /ring:epique 4',
+    ].join('\n'),
+  );
+});
+
+// ---------- Constats ----------
+
+const constat = (autres) => ({ gravite: 'mineur', fichier: 'src/a.js', ligne: 3, scenario: 'Cela échoue', etat: 'ouvert', ...autres });
+const lireJson = (corps) => JSON.parse(/^<!-- ring:constats (\{.*\}) -->$/m.exec(corps)[1]);
+const publierConstats = (g, constats) => avecFichier({ constats }, (f) => executer(['constats', '7', f], g.gh));
+
+function avecPr(autres) {
+  const g = fauxGitHub();
+  g.prs.set(7, { body: 'Ce qui change.\n\nCloses #4', headRefOid: 'abc123', state: 'OPEN', url: 'https://github.com/o/r/pull/7', ...autres });
+  return g;
+}
+
+test('les constats sont lisibles, analysables et triés par gravité', async () => {
+  const g = avecPr();
+  assert.match(await publierConstats(g, [constat(), constat({ gravite: 'bloquant', etat: 'corrige', fichier: null, ligne: null })]), /2, dont 1 encore ouvert/);
+  const { body } = g.prs.get(7);
+  assert.match(body, /^Ce qui change\.\n\nCloses #4\n\n<!-- ring:constats:debut -->/);
+  assert.match(body, /- \*\*Bloquant, corrigé\*\* : Cela échoue\n- \*\*Mineur, encore ouvert\*\* `src\/a\.js:3` : Cela échoue/);
+  assert.deepEqual(lireJson(body), { version: 1, commit: 'abc123', constats: [constat({ gravite: 'bloquant', etat: 'corrige', fichier: null, ligne: null }), constat()] });
+});
+
+test('une nouvelle relecture remplace les constats sans toucher au reste', async () => {
+  const g = avecPr();
+  await publierConstats(g, [constat()]);
+  const pr = g.prs.get(7);
+  pr.body += '\nAjout de l\'humain : $& et $1';
+  pr.headRefOid = 'def456';
+  await publierConstats(g, [constat({ etat: 'corrige', scenario: 'Prix en $& et $1' })]);
+  assert.equal(pr.body.split('## Constats de la relecture').length, 2);
+  assert.match(pr.body, /^Ce qui change[\s\S]*Ajout de l'humain : \$& et \$1$/);
+  assert.deepEqual([lireJson(pr.body).commit, lireJson(pr.body).constats[0].scenario], ['def456', 'Prix en $& et $1']);
+});
+
+test('l\'absence de constat est écrite', async () => {
+  const g = avecPr({ body: '' });
+  await publierConstats(g, []);
+  assert.match(g.prs.get(7).body, /^<!-- ring:constats:debut -->[\s\S]*Relecture faite : aucun constat\./);
+  assert.deepEqual(lireJson(g.prs.get(7).body).constats, []);
+});
+
+test('le texte d\'un constat ne peut ni casser le bloc, ni mentionner, ni fermer une issue', () => {
+  const scenario = 'fix #12, @bob --> <!-- ring:constats:fin -->\n## Titre `x` https://github.com/o/r/issues/3 GH-4';
+  const bloc = blocConstats(verifierConstats({ constats: [constat({ scenario })] }), 'abc');
+  assert.equal(lireJson(bloc).constats[0].scenario, scenario);
+  assert.equal(bloc.split('<!-- ring:constats:fin -->').length, 2);
+  assert.ok(!/#\d|@bob|\/issues\/3 -->|:\/\/|GH-\d|^## Titre/m.test(bloc.replace(/"scenario":"[^"]*"/, '')));
+  assert.ok(!/#12|@bob/.test(bloc));
+  assert.equal(poserConstats(poserConstats('x', bloc), bloc), poserConstats('x', bloc));
+});
+
+test('des constats invalides ou une pull request close sont refusés sans rien écrire', async () => {
+  const g = avecPr();
+  const refuse = (constats, motif) => assert.rejects(publierConstats(g, constats), motif);
+  await refuse(undefined, /doit être une liste/);
+  await refuse([null], /gravite[\s\S]*etat[\s\S]*scenario/);
+  await refuse([constat({ gravite: 'grave' })], /Constat 1 : « gravite »/);
+  await refuse([constat(), constat({ etat: 'toString' })], /Constat 2 : « etat »/);
+  await refuse([constat({ ligne: 0 })], /ligne/);
+  await refuse([constat({ fichier: null })], /ligne/);
+  await refuse([constat({ fichier: 'a`b' })], /fichier/);
+  await assert.rejects(executer(['constats', '7'], g.gh), /Chemin du fichier/);
+  await assert.rejects(avecFichier({ constats: [] }, (f) => executer(['constats', '8', f], g.gh)), /introuvable/);
+  g.prs.get(7).body = 'x <!-- ring:constats:debut --> tronqué';
+  await refuse([], /abîmé/);
+  g.prs.get(7).state = 'MERGED';
+  await refuse([], /plus ouverte/);
+  assert.ok(!g.appels.some((a) => a.includes('PATCH')));
+});
+
+// ---------- Robot et lancement par l'application ----------
+
+const ROBOT = 'ring-agent[bot]';
+
+test('une personne est assignée, un robot pose un label, et tous deux sont repris', async () => {
+  for (const login of ['alice', ROBOT]) {
+    const g = fauxGitHub({ login, labels: ['ring:approuve'] });
+    g.creer('Todo', 'ring:projet');
+    for (const [titre, label] of [['Spec', 'ring:spec'], ['Maquette', 'ring:maquette']]) {
+      const i = g.issues.get(g.creer(titre, label, { parent: 1, corps: 'v1' }));
+      i.labels.push('ring:approuve');
+      i.commentaires.push({ authorAssociation: 'OWNER', body: `<!-- ring:approbation sha256=${empreinte('v1')} -->` });
+    }
+    const epique = g.creer('Gérer', 'ring:epique', { parent: 1 });
+    g.creer('Créer', 'ring:ticket', { parent: epique });
+    const second = g.creer('Modifier', 'ring:ticket', { parent: epique });
+    for (const n of [epique, second]) assert.match(await executer(['prendre', String(n)], g.gh), login === ROBOT ? /ring:commence/ : /assignée à alice/);
+    // Le ticket commencé passe avant le premier de la liste.
+    assert.match(await executer(['suivant', String(epique)], g.gh), new RegExp(`^TICKET ${second} REPRISE`));
+    const e = (await enDonnees(g)).projets[0].epiques[0];
+    assert.deepEqual([e.situation, e.commence, e.assignes], ['en-cours', true, login === ROBOT ? [] : ['alice']]);
+    assert.match(await executer(['statut'], g.gh), login === ROBOT ? /en cours \(robot\)/ : /en cours \(alice\)/);
+    assert.equal(g.labels.includes('ring:commence'), login === ROBOT);
+    assert.equal(g.appels.some((a) => a.includes('--add-assignee')), login !== ROBOT);
+  }
+});
+
+test('prendre refuse une issue étrangère à Ring, close, ou une identité inconnue', async () => {
+  const g = fauxGitHub();
+  g.creer('Todo', 'ring:projet');
+  const ticket = g.creer('Créer', 'ring:ticket');
+  await assert.rejects(executer(['prendre', '1'], g.gh), /ni une décision, ni une épique, ni un ticket/);
+  g.issues.get(ticket).etat = 'CLOSED';
+  await assert.rejects(executer(['prendre', '2'], g.gh), /déjà close/);
+  const inconnu = fauxGitHub({ login: '' });
+  inconnu.creer('Créer', 'ring:ticket');
+  await assert.rejects(executer(['prendre', '1'], inconnu.gh), /Identité GitHub introuvable/);
+});
+
+test('init accepte un robot, dont GitHub ne donne pas les droits, et refuse un lecteur', async () => {
+  const dossier = await mkdtemp(join(tmpdir(), 'ring-'));
+  const depart = process.cwd();
+  process.chdir(dossier);
+  try {
+    const g = fauxGitHub({ login: ROBOT, droit: '', labels: [] });
+    assert.match(await executer(['init'], g.gh), /9 label\(s\)/);
+    await assert.rejects(executer(['init'], fauxGitHub({ droit: 'READ' }).gh), /droit d'écriture/);
+  } finally {
+    process.chdir(depart);
+    await rm(dossier, { recursive: true });
+  }
+});
+
+test('l\'approbation publiée par un robot ne vaut pas accord', async () => {
+  const g = fauxGitHub({ login: ROBOT });
+  g.creer('Todo', 'ring:projet');
+  const spec = String(g.creer('Spec', 'ring:spec', { parent: 1, corps: 'v1' }));
+  await executer(['approuver', spec], g.gh, { RING_LANCEMENT: 'application' });
+  await assert.rejects(executer(['garde', 'maquette', '1'], g.gh), /attend ta validation/);
+});
+
+test('seul le signal de l\'application lève le feu vert, sans ouvrir les verrous', async () => {
+  const g = await projetApprouve();
+  await avecFichier(decoupage(1), (f) => executer(['publier', f], g.gh));
+  const [gerer, partager] = ['Gérer', 'Partager'].map((x) => String(numeroDe(g, x)));
+  const garde = (n, env) => executer(['garde', 'epique', n], g.gh, env);
+  const application = { RING_LANCEMENT: 'application' };
+  assert.equal(await garde(gerer, {}), `Étape ouverte : Gérer (#${gerer})`);
+  assert.equal(await garde(gerer, { RING_LANCEMENT: '' }), `Étape ouverte : Gérer (#${gerer})`);
+  assert.match(await garde(gerer, application), /\nLANCEMENT_APPLICATION : /);
+  await assert.rejects(garde(gerer, { RING_LANCEMENT: 'oui' }), /seule la valeur « application »/);
+  await assert.rejects(garde(partager, application), /attend la fusion/);
+  g.issues.get(g.spec).corps = 'v2';
+  await assert.rejects(garde(gerer, application), /changé depuis ton accord/);
+});
+
+test('le hook demande toujours l\'accord quand l\'application lance l\'épique', () => {
+  const hook = fileURLToPath(new URL('../plugins/ring/scripts/garde-humaine.mjs', import.meta.url));
+  const reponse = (command) =>
+    spawnSync(process.execPath, [hook], { input: JSON.stringify({ cwd: tmpdir(), tool_input: { command } }), encoding: 'utf8', env: { ...process.env, RING_LANCEMENT: 'application' } }).stdout;
+  for (const c of ['node ring.mjs approuver 3', 'node ring.mjs publier d.json', 'gh issue edit 3 --add-label ring:approuve']) {
+    assert.equal(JSON.parse(reponse(c)).hookSpecificOutput.permissionDecision, 'ask', c);
+  }
+  for (const c of ['node ring.mjs constats 7 c.json', 'node ring.mjs prendre 3']) assert.equal(reponse(c), '', c);
+});
+
+test('en ligne de commande, une erreur sort sur stderr avec un code non nul', () => {
+  const script = fileURLToPath(new URL('../plugins/ring/scripts/ring.mjs', import.meta.url));
+  const r = spawnSync(process.execPath, [script, 'constats', 'x'], { encoding: 'utf8' });
+  assert.deepEqual([r.status, r.stdout], [1, '']);
+  assert.match(r.stderr, /Numéro de pull request attendu/);
+});
+
+test('en ligne de commande, un état partiel sort sur stdout avec le code 2', async () => {
+  const script = fileURLToPath(new URL('../plugins/ring/scripts/ring.mjs', import.meta.url));
+  const g = fauxGitHub();
+  g.creer('Sain', 'ring:projet');
+  g.creer('Abîmé', 'ring:projet');
+  for (const titre of ['Spec A', 'Spec B']) g.creer(titre, 'ring:spec', { parent: 2 });
+  const liste = await g.gh(['issue', 'list']);
+  // Remplace gh par un programme qui renvoie la liste, ou les commentaires d'une spec.
+  const prealable = `
+    import cp from 'node:child_process';
+    import { syncBuiltinESMExports } from 'node:module';
+    const vrai = cp.spawn;
+    cp.spawn = (_gh, args) => vrai(process.execPath, ['-e', 'process.stdout.write(process.argv[1])', args[1] === 'list' ? ${JSON.stringify(liste)} : '{"body":"","comments":[]}']);
+    syncBuiltinESMExports();`;
+  const r = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(prealable)}`, script, 'statut', '--json'], { encoding: 'utf8' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.equal(JSON.parse(r.stdout).illisibles[0].numero, 2);
+  assert.match(r.stderr, /Plusieurs issues/);
+});
+
+test('l\'application reprend un travail non commité seulement si c\'est bien celui de l\'épique', async () => {
+  const g = await projetApprouve();
+  await avecFichier(decoupage(1), (f) => executer(['publier', f], g.gh));
+  const n = numeroDe(g, 'Gérer');
+  const dossier = await mkdtemp(join(tmpdir(), 'ring-'));
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: dossier, encoding: 'utf8' });
+    return r.status;
+  };
+  const ecrire = (texte) => writeFile(join(dossier, 'a.txt'), texte);
+  const garde = (env = { RING_LANCEMENT: 'application' }, cwd = dossier) => executer(['garde', 'epique', String(n)], g.gh, env, cwd);
+  const repris = async () => /\nTRAVAIL_INTERROMPU : /.test(await garde());
+  try {
+    assert.equal(await repris(), false, 'hors d\'un dépôt Git');
+    assert.equal(git('init', '-q'), 0);
+    git('symbolic-ref', 'HEAD', 'refs/heads/main'); // « init -b » manque aux vieilles versions de Git
+    await ecrire('base');
+    git('add', '.');
+    assert.equal(git('commit', '-qm', 'base'), 0);
+    git('switch', '-qc', `ring/epique-${n}`);
+    g.issues.get(n).assignes.push('alice');
+    assert.equal(await repris(), false, 'dépôt propre');
+
+    await ecrire('en cours');
+    assert.equal(await repris(), true, 'fichier modifié');
+    assert.equal(await readFile(join(dossier, 'a.txt'), 'utf8'), 'en cours');
+    assert.equal(await garde({}), `Étape ouverte : Gérer (#${n})`, 'dans un terminal');
+    const sousDossier = join(dossier, 'src');
+    await mkdir(sousDossier);
+    assert.match(await garde(undefined, sousDossier), /TRAVAIL_INTERROMPU/);
+
+    g.issues.get(n).assignes = [];
+    assert.equal(await repris(), false, 'épique pas commencée');
+    g.issues.get(n).labels.push('ring:commence');
+    assert.equal(await repris(), true, 'épique commencée par un robot');
+
+    git('switch', '-qc', `ring/epique-${n}0`);
+    assert.equal(await repris(), false, 'autre branche');
+    git('switch', '-q', '--detach');
+    assert.equal(await repris(), false, 'aucune branche');
+    git('switch', '-q', `ring/epique-${n}`);
+
+    git('commit', '-qam', 'épique');
+    await writeFile(join(dossier, 'nouveau.txt'), 'x');
+    assert.equal(await repris(), true, 'fichier non suivi');
+
+    git('switch', '-q', 'main');
+    await ecrire('autre');
+    git('commit', '-qam', 'main');
+    git('switch', '-q', `ring/epique-${n}`);
+    assert.equal(git('merge', 'main'), 1);
+    assert.equal(await repris(), false, 'conflit de fusion');
+    await ecrire('résolu');
+    git('add', 'a.txt');
+    assert.equal(await repris(), false, 'fusion résolue mais pas terminée');
+    assert.match(await garde(undefined, sousDossier), /LANCEMENT_APPLICATION[^\n]*$/);
+    git('merge', '--abort');
+    assert.equal(git('rebase', 'main'), 1);
+    assert.equal(await repris(), false, 'rebase en cours');
+    git('rebase', '--abort');
+    assert.equal(git('cherry-pick', 'main'), 1);
+    assert.equal(await repris(), false, 'cherry-pick en cours');
+    git('cherry-pick', '--abort');
+    assert.equal(await repris(), true, 'opération annulée');
+
+    // Le verrou passe avant la reprise.
+    g.issues.get(g.spec).corps = 'v2';
+    await assert.rejects(garde(), /changé depuis ton accord/);
+  } finally {
+    await rm(dossier, { recursive: true, force: true });
+  }
 });

@@ -40,7 +40,7 @@ Cette étape produit des décisions et une spec, jamais de code.
 ## Avancer
 
 1. Lance `RING statut <projet>` et lis l'issue du projet. Si toutes les décisions sont prises, va à « Écrire la spec ».
-2. Choisis la première décision prête (ou celle que l'humain désigne) et assigne-la avec `--add-assignee @me`. Si elle est assignée à quelqu'un d'autre, prends la suivante.
+2. Choisis la première décision prête (ou celle que l'humain désigne) et marque-la comme commencée avec `RING prendre <décision>`. Si elle est assignée à quelqu'un d'autre, prends la suivante.
 3. Prépare le terrain : lis l'issue et les décisions liées. Si un fait manque, cherche-le, au besoin avec un sous-agent.
 4. Pose la question à l'humain et creuse jusqu'à obtenir une réponse sans ambiguïté. Pour une question d'apparence ou de navigation, note la préférence et laisse la maquette trancher.
 5. Enregistre : commentaire `## Réponse` (choix, raison, options écartées), clôture de l'issue, puis une ligne dans « Décisions prises » du projet avec le lien.

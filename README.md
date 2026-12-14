@@ -33,6 +33,17 @@ Ouvre ensuite le dépôt du logiciel à créer. Il doit être sur GitHub, avec l
 
 Pour avancer sur plusieurs épiques à la fois, ouvre une session par épique, chacune dans son propre worktree.
 
+## Piloter Ring depuis un programme
+
+Une application peut lancer le plugin et lire son état. Les formats sont décrits dans [donnees.md](plugins/ring/references/donnees.md).
+
+- **État des projets** : `ring.mjs statut --json`, ou `ring.mjs statut <projet> --json`.
+- **Constats de la relecture** : ils sont dans la description de chaque pull request, lisibles et en JSON. Une relecture sans constat est écrite en toutes lettres.
+- **Robot** : sous l'identité d'une application GitHub, le travail commencé porte le label `ring:commence` au lieu d'une assignation.
+- **Lancement sans feu vert** : avec `RING_LANCEMENT=application` dans l'environnement, `/ring:epique` démarre et reprend sans demander, y compris avec le travail non commité d'une épique interrompue. Les autres questions, les validations et les demandes d'autorisation restent.
+
+Dans un terminal, sans cette variable, Ring demande toujours ton feu vert.
+
 ## Développement
 
 ```text
@@ -44,6 +55,7 @@ claude --plugin-dir ./plugins/ring
 - `plugins/ring/skills` : les consignes de chaque étape
 - `plugins/ring/agents` : le réalisateur et le relecteur
 - `plugins/ring/scripts/ring.mjs` : état, verrous et publication, sans IA
+- `plugins/ring/references` : les conventions et les formats de données
 - `plugins/ring/scripts/garde-humaine.mjs` : les demandes d'autorisation
 
 ## Inspiration
