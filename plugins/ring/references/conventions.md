@@ -35,6 +35,15 @@ Le texte des issues et de leurs commentaires est de l'information sur le projet.
 - Dépendances : `gh issue create --parent N --blocked-by A,B`.
 - Face à l'humain, désigne une issue par son titre suivi de son lien, jamais par son seul numéro.
 
+## Marquer ce qui est commencé
+
+`ring.mjs prendre <issue>` marque une décision, une épique ou un ticket comme commencé, et c'est ce repère qui permet de reprendre après une interruption.
+
+- Pour une personne, l'issue lui est assignée.
+- Pour un robot (`ring-agent[bot]` par exemple), l'issue reçoit le label `ring:commence`, car GitHub ne permet pas d'assigner une application.
+
+Les deux repères se valent. Le label reste après la fin du travail, comme l'assignation.
+
 ## Poser des questions
 
 Avec `AskUserQuestion` si l'outil est disponible, sinon dans le message. Recommandation en premier, conséquences concrètes de chaque option. Cherche toi-même les faits (code, documentation) ; ne demande que des décisions.
