@@ -1,0 +1,18 @@
+{
+  "description": "Demande l'accord de l'humain pour les approbations, la publication du découpage et les fusions",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/garde-humaine.mjs"],
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

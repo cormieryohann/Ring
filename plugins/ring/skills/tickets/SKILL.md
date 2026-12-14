@@ -1,0 +1,53 @@
+---
+name: tickets
+description: "Ring, étape 3 : découpe la spec et la maquette approuvées en épiques et en tickets, puis les publie sur GitHub après accord."
+argument-hint: "<numéro du projet>"
+disable-model-invocation: true
+---
+
+# Tickets : découper le travail
+
+Projet : $ARGUMENTS
+
+Lis d'abord `${CLAUDE_PLUGIN_ROOT}/references/conventions.md`. Le script de la factory est `node "${CLAUDE_PLUGIN_ROOT}/scripts/ring.mjs"`, noté `RING` ci-dessous.
+
+1. **Porte.** Lance `RING garde tickets <projet>`. Si l'étape est verrouillée, donne la raison et arrête-toi. Sans numéro de projet, passe par `RING statut`.
+2. **Contexte.** Lis la spec, la maquette (issue et fichiers, au SHA indiqué) et le code existant.
+3. **Découpage.**
+
+   **Épique** : un résultat utile à l'utilisateur, livré par une seule pull request qu'un humain peut relire. Elle ne dépend d'une autre que si elle a besoin de son code fusionné ; les épiques indépendantes pourront avancer en parallèle.
+
+   **Ticket** : une tranche verticale, de l'interface aux données, vérifiable seule et réalisable par un agent dans un contexte neuf. Évite « faire la base » puis « faire l'API » puis « faire l'écran ». Deux exceptions : le socle du projet (outillage, tests, intégration continue), à placer en tout premier s'il n'existe pas, et un remaniement préparatoire.
+
+   **Critères d'acceptation** : observables et testables, cas d'erreur compris.
+4. **Brouillon.** Écris `.ring/decoupage-<projet>.json` :
+
+   ```json
+   {
+     "projet": 12,
+     "epiques": [
+       {
+         "cle": "E1",
+         "titre": "Gérer ses tâches",
+         "objectif": "Ce que l'utilisateur peut faire une fois l'épique livrée.",
+         "bloque_par": [],
+         "tickets": [
+           {
+             "cle": "T1",
+             "titre": "Créer une tâche",
+             "a_construire": "Le comportement de bout en bout, avec les références P1 et R2 de la spec.",
+             "ecrans": ["E1 Liste des tâches"],
+             "criteres": ["Une tâche sans titre est refusée avec un message"],
+             "bloque_par": []
+           }
+         ]
+       }
+     ]
+   }
+   ```
+
+   `bloque_par` cite des clés du même niveau : des épiques pour une épique, des tickets de la même épique pour un ticket. Si un ticket dépend d'une autre épique, déclare la dépendance entre les épiques.
+5. **Contrôle.** Lance `RING verifier <fichier>` et corrige les erreurs. Vérifie aussi que chaque parcours, règle et écran de la spec est couvert par au moins un ticket, et qu'aucun ticket ne sort du périmètre.
+6. **Relecture.** Présente le découpage : épiques, tickets, dépendances, et ce qui peut avancer en parallèle. Demande si la taille et l'ordre conviennent, puis itère.
+7. **Publication.** Quand l'humain est satisfait, lance `RING publier <fichier>`. En cas de coupure, relance la même commande : les issues déjà créées sont réutilisées.
+8. Lance `RING statut <projet>` et indique les épiques prêtes : `/ring:epique <numéro>`.
