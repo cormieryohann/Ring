@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Ring : partie déterministe de la factory (état, portes, publication).
 // Tout l'état vit dans GitHub Issues ; ce script ne garde rien en local.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { resolve as chemin } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 
 export const LABELS = {
   'ring:projet': ['5319e7', 'Projet Ring : carte des décisions'],
@@ -173,6 +174,32 @@ function exigerEpique(donnees, numero) {
   const attente = bloqueursOuverts(epique);
   if (attente.length) throw new ErreurRing(`L'épique ${ref(epique)} attend la fusion de : ${attente.map(ref).join(', ')}.`);
   return epique;
+}
+
+// ---------- Travail interrompu ----------
+
+const OPERATIONS_GIT = ['MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'sequencer', 'BISECT_LOG'];
+
+/**
+ * Vrai si les modifications non commitées sont celles d'une réalisation interrompue de cette épique.
+ * Au moindre doute la réponse est non, et l'agent pose la question. Ne modifie rien.
+ */
+export function travailInterrompu(epique, cwd) {
+  if (!commencee(epique)) return false;
+  const git = (...args) => {
+    const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    return r.status === 0 ? r.stdout.split(/\r?\n/).filter(Boolean) : null;
+  };
+  const etat = git('status', '--porcelain=v2', '--branch');
+  const reperes = git('rev-parse', ...OPERATIONS_GIT.flatMap((nom) => ['--git-path', nom]));
+  if (!etat || !reperes) return false;
+  const fichiers = etat.filter((l) => !l.startsWith('# '));
+  return (
+    etat.includes(`# branch.head ring/epique-${epique.number}`) &&
+    fichiers.length > 0 &&
+    !fichiers.some((l) => l.startsWith('u ')) && // conflit
+    !reperes.some((r) => existsSync(chemin(cwd, r)))
+  );
 }
 
 // ---------- Découpage ----------
@@ -494,14 +521,19 @@ export const commandes = {
     return projets.map((p) => rapport(etatProjet(donnees, p), donnees)).join('\n\n');
   },
 
-  async garde(gh, [etape, numero], env) {
+  async garde(gh, [etape, numero], env, cwd) {
     if (!['maquette', 'tickets', 'epique'].includes(etape)) throw new ErreurRing('Étape attendue : maquette, tickets ou epique.');
     const donnees = await charger(gh);
     const n = entier(numero, 'Numéro');
     if (etape === 'epique') {
       const application = lanceParApplication(env);
-      const ouverture = `Étape ouverte : ${ref(exigerEpique(donnees, n))}`;
-      return application ? `${ouverture}\nLANCEMENT_APPLICATION : ni feu vert ni confirmation de reprise. Toutes les autres questions et validations restent à l'humain.` : ouverture;
+      const epique = exigerEpique(donnees, n);
+      const lignes = [`Étape ouverte : ${ref(epique)}`];
+      if (application) {
+        lignes.push("LANCEMENT_APPLICATION : ni feu vert ni confirmation de reprise. Toutes les autres questions et validations restent à l'humain.");
+        if (travailInterrompu(epique, cwd)) lignes.push('TRAVAIL_INTERROMPU : les modifications non commitées viennent de cette épique. Garde-les, examine-les et continue sans demander.');
+      }
+      return lignes.join('\n');
     }
     const etat = etatProjet(donnees, trouverProjet(donnees, n));
     exigerAmont(etat, etape);
@@ -617,10 +649,10 @@ const AIDE = `Usage : ring.mjs <commande>
   prendre <issue>           marque une décision, une épique ou un ticket comme commencé
   constats <pr> <f.json>    publie les constats de la relecture sur la pull request`;
 
-export async function executer(argv, gh = ghReel, env = process.env) {
+export async function executer(argv, gh = ghReel, env = process.env, cwd = process.cwd()) {
   const [nom, ...args] = argv;
   if (!Object.hasOwn(commandes, nom ?? '')) throw new ErreurRing(AIDE);
-  return commandes[nom](gh, args, env);
+  return commandes[nom](gh, args, env, cwd);
 }
 
 const direct = process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));

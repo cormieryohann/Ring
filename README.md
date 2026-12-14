@@ -40,7 +40,7 @@ Une application peut lancer le plugin et lire son état. Les formats sont décri
 - **État des projets** : `ring.mjs statut --json`, ou `ring.mjs statut <projet> --json`.
 - **Constats de la relecture** : ils sont dans la description de chaque pull request, lisibles et en JSON. Une relecture sans constat est écrite en toutes lettres.
 - **Robot** : sous l'identité d'une application GitHub, le travail commencé porte le label `ring:commence` au lieu d'une assignation.
-- **Lancement sans feu vert** : avec `RING_LANCEMENT=application` dans l'environnement, `/ring:epique` démarre et reprend sans demander. Les autres questions, les validations et les demandes d'autorisation restent.
+- **Lancement sans feu vert** : avec `RING_LANCEMENT=application` dans l'environnement, `/ring:epique` démarre et reprend sans demander, y compris avec le travail non commité d'une épique interrompue. Les autres questions, les validations et les demandes d'autorisation restent.
 
 Dans un terminal, sans cette variable, Ring demande toujours ton feu vert.
 

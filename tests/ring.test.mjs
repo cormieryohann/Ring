@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -522,4 +522,77 @@ test('en ligne de commande, un état partiel sort sur stdout avec le code 2', as
   assert.equal(r.status, 2, r.stderr);
   assert.equal(JSON.parse(r.stdout).illisibles[0].numero, 2);
   assert.match(r.stderr, /Plusieurs issues/);
+});
+
+test('l\'application reprend un travail non commité seulement si c\'est bien celui de l\'épique', async () => {
+  const g = await projetApprouve();
+  await avecFichier(decoupage(1), (f) => executer(['publier', f], g.gh));
+  const n = numeroDe(g, 'Gérer');
+  const dossier = await mkdtemp(join(tmpdir(), 'ring-'));
+  const git = (...args) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: dossier, encoding: 'utf8' });
+    return r.status;
+  };
+  const ecrire = (texte) => writeFile(join(dossier, 'a.txt'), texte);
+  const garde = (env = { RING_LANCEMENT: 'application' }, cwd = dossier) => executer(['garde', 'epique', String(n)], g.gh, env, cwd);
+  const repris = async () => /\nTRAVAIL_INTERROMPU : /.test(await garde());
+  try {
+    assert.equal(await repris(), false, 'hors d\'un dépôt Git');
+    assert.equal(git('init', '-q'), 0);
+    git('symbolic-ref', 'HEAD', 'refs/heads/main'); // « init -b » manque aux vieilles versions de Git
+    await ecrire('base');
+    git('add', '.');
+    assert.equal(git('commit', '-qm', 'base'), 0);
+    git('switch', '-qc', `ring/epique-${n}`);
+    g.issues.get(n).assignes.push('alice');
+    assert.equal(await repris(), false, 'dépôt propre');
+
+    await ecrire('en cours');
+    assert.equal(await repris(), true, 'fichier modifié');
+    assert.equal(await readFile(join(dossier, 'a.txt'), 'utf8'), 'en cours');
+    assert.equal(await garde({}), `Étape ouverte : Gérer (#${n})`, 'dans un terminal');
+    const sousDossier = join(dossier, 'src');
+    await mkdir(sousDossier);
+    assert.match(await garde(undefined, sousDossier), /TRAVAIL_INTERROMPU/);
+
+    g.issues.get(n).assignes = [];
+    assert.equal(await repris(), false, 'épique pas commencée');
+    g.issues.get(n).labels.push('ring:commence');
+    assert.equal(await repris(), true, 'épique commencée par un robot');
+
+    git('switch', '-qc', `ring/epique-${n}0`);
+    assert.equal(await repris(), false, 'autre branche');
+    git('switch', '-q', '--detach');
+    assert.equal(await repris(), false, 'aucune branche');
+    git('switch', '-q', `ring/epique-${n}`);
+
+    git('commit', '-qam', 'épique');
+    await writeFile(join(dossier, 'nouveau.txt'), 'x');
+    assert.equal(await repris(), true, 'fichier non suivi');
+
+    git('switch', '-q', 'main');
+    await ecrire('autre');
+    git('commit', '-qam', 'main');
+    git('switch', '-q', `ring/epique-${n}`);
+    assert.equal(git('merge', 'main'), 1);
+    assert.equal(await repris(), false, 'conflit de fusion');
+    await ecrire('résolu');
+    git('add', 'a.txt');
+    assert.equal(await repris(), false, 'fusion résolue mais pas terminée');
+    assert.match(await garde(undefined, sousDossier), /LANCEMENT_APPLICATION[^\n]*$/);
+    git('merge', '--abort');
+    assert.equal(git('rebase', 'main'), 1);
+    assert.equal(await repris(), false, 'rebase en cours');
+    git('rebase', '--abort');
+    assert.equal(git('cherry-pick', 'main'), 1);
+    assert.equal(await repris(), false, 'cherry-pick en cours');
+    git('cherry-pick', '--abort');
+    assert.equal(await repris(), true, 'opération annulée');
+
+    // Le verrou passe avant la reprise.
+    g.issues.get(g.spec).corps = 'v2';
+    await assert.rejects(garde(), /changé depuis ton accord/);
+  } finally {
+    await rm(dossier, { recursive: true, force: true });
+  }
 });

@@ -114,5 +114,7 @@ Un robot ne peut pas valider : une approbation publiée sous son identité n'est
 L'application pose `RING_LANCEMENT=application` dans l'environnement de l'agent, puis lance `/ring:epique <épique>`. `ring.mjs garde epique` ajoute alors une ligne `LANCEMENT_APPLICATION` à sa réponse, et l'étape se déroule sans demander le feu vert ni confirmer la reprise.
 
 - Toute autre valeur de la variable est refusée avec une erreur. Absente ou vide, le lancement est interactif.
-- Rien d'autre ne change : les verrous, les demandes d'autorisation du hook et les questions à l'humain (produit, secret, service payant, action irréversible, dépôt non propre).
+- Des modifications non commitées sont reprises sans question si l'épique est déjà commencée, si la branche courante est `ring/epique-<épique>` et si Git n'a ni conflit ni opération en cours (fusion, rebase…). `garde epique` ajoute alors une ligne `TRAVAIL_INTERROMPU`. L'agent garde ce travail et le contrôle avant de le commiter. Dans tous les autres cas, il s'arrête et demande.
+- Rien d'autre ne change : les verrous, les demandes d'autorisation du hook et les questions à l'humain (produit, secret, service payant, action irréversible).
+- L'agent doit être lancé dans le dossier qui contient le travail interrompu : c'est là que Ring regarde l'état de Git.
 - L'application doit donc savoir transmettre une question à l'humain et sa réponse à l'agent.
