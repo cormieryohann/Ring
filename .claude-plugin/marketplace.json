@@ -1,0 +1,12 @@
+{
+  "name": "ring",
+  "description": "Factory de création de logiciels par des agents, guidée par l'humain",
+  "owner": { "name": "cormieryohann" },
+  "plugins": [
+    {
+      "name": "ring",
+      "source": "./plugins/ring",
+      "description": "Specs, maquette, tickets puis réalisation par épique, avec validation humaine à chaque étape"
+    }
+  ]
+}
