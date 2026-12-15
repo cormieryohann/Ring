@@ -2,7 +2,6 @@
 name: wayfinder
 description: "Ring, étape 1 : transforme une idée en décisions prises une par une avec l'humain, puis en spec approuvée."
 argument-hint: "[dépôt] <idée> ou <numéro du projet>"
-disable-model-invocation: true
 ---
 
 # Wayfinder : de l'idée à la spec

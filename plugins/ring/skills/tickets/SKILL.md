@@ -2,7 +2,6 @@
 name: tickets
 description: "Ring, étape 3 : découpe la spec et la maquette approuvées en épiques et en tickets, puis les publie dans l'outil de l'équipe sans validation humaine."
 argument-hint: "[dépôt] <numéro du projet>"
-disable-model-invocation: true
 ---
 
 # Tickets : découper le travail

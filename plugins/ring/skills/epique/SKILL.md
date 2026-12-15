@@ -2,7 +2,6 @@
 name: epique
 description: "Ring, étape 4 : orchestre la réalisation d'une épique (analyse, réalisation ticket par ticket, relecture, pull request), puis la fusionne si elle n'est pas critique. Sans validation humaine."
 argument-hint: "[dépôt] [numéro de l'épique]"
-disable-model-invocation: true
 ---
 
 # Épique : l'orchestrateur

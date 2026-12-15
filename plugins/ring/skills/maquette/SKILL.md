@@ -2,7 +2,6 @@
 name: maquette
 description: "Ring, étape 2 : construit une maquette front-end cliquable, sans back-end, à partir de la spec approuvée, avec Impeccable pour le design."
 argument-hint: "[dépôt] <numéro du projet>"
-disable-model-invocation: true
 ---
 
 # Maquette : montrer avant de construire
