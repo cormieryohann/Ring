@@ -1,7 +1,7 @@
 ---
 name: setup
 description: "Ring, étape 0 : choisit l'outil de l'équipe (GitHub, GitLab, ou la suite Atlassian avec Jira et Bitbucket via twg) et prépare le dépôt. À lancer une fois par dépôt, ou quand une commande Ring répond que Ring n'est pas configuré."
-argument-hint: "[github | gitlab | atlassian]"
+argument-hint: "[dépôt] [github | gitlab | atlassian]"
 ---
 
 # Setup : choisir l'outil de l'équipe
@@ -9,6 +9,8 @@ argument-hint: "[github | gitlab | atlassian]"
 Demande : $ARGUMENTS
 
 Le script de la factory est `node "${CLAUDE_PLUGIN_ROOT}/scripts/ring.mjs"`, noté `RING` ci-dessous. Cette étape ne touche ni au code ni aux issues existantes.
+
+Si la session n'est pas dans un dépôt Git, ou si la demande en désigne un autre, applique d'abord la section « Choisir le dépôt » de `${CLAUDE_PLUGIN_ROOT}/references/conventions.md`. `RING` porte alors `-C "<chemin du dépôt>"`. Si le setup a été lancé par une autre étape, reprends le dépôt qu'elle a choisi.
 
 1. Lance `RING setup`. La réponse donne la forge devinée d'après le dépôt distant (`DETECTE`) et la configuration actuelle (`CONFIG`).
 2. Si une configuration existe déjà et que l'humain n'a pas demandé à en changer, dis laquelle, puis arrête-toi.

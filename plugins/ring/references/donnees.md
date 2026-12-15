@@ -163,3 +163,30 @@ Après la maquette, aucune étape ne demande de feu vert : une application peut 
 - `ring.mjs garde epique` ajoute une ligne `TRAVAIL_INTERROMPU` quand des modifications non commitées viennent d'une réalisation interrompue de l'épique : épique commencée, branche courante `ring/epique-<épique>`, ni conflit ni opération Git en cours (fusion, rebase…). L'agent reprend ce travail sans le jeter. Dans tous les autres cas, un dépôt qui n'est pas propre l'arrête.
 - L'agent doit être lancé dans le dossier qui contient le travail interrompu : c'est là que Ring regarde l'état de Git.
 - Des questions restent possibles (secret, service payant, action irréversible, spec à corriger) : l'application doit savoir transmettre une question à l'humain et sa réponse à l'agent.
+
+## Plusieurs dépôts dans un dossier
+
+Lancée dans un dossier parent (l'espace), une application choisit le dépôt avant toute autre commande. L'espace est le dossier de lancement ; lancé depuis un dépôt, c'est le dossier qui le contient. `--espace <dossier>` le fixe. Ring cherche les dépôts dans l'espace et dans ses sous-dossiers directs.
+
+```text
+node ring.mjs depot liste
+node ring.mjs depot trouver <référence>
+node ring.mjs depot cloner <référence> [--dossier <nom>]
+node ring.mjs depot creer <nom> [--distant github|gitlab|atlassian] [--proprietaire <owner>] [--visibilite privee|publique]
+node ring.mjs -C <chemin du dépôt> <commande>
+```
+
+Une référence est un nom de dossier, `nom#12`, un chemin, `owner/nom`, l'URL d'un dépôt, d'une issue ou d'une pull request, ou une clé Jira (`PROJ-12`, ou son URL `…/browse/PROJ-12`). Une clé Jira désigne le dépôt dont `.ring/config.json` vise ce projet.
+
+`depot trouver` répond par une première ligne qui dit la suite, suivie de lignes `CLÉ valeur` :
+
+| Première ligne | Lignes suivantes | Sens |
+|---|---|---|
+| `DEPOT <chemin>` | `FORGE <forge ou absente>`, `ISSUE <id>` si la référence en cite une | Le dépôt est dans l'espace. `FORGE absente` : Ring n'y est pas configuré. |
+| `CANDIDATS <n>` | une ligne `- <nom> (<chemin>) : …` par dépôt | Plusieurs dépôts conviennent, ou seulement une partie de leur nom. |
+| `CLONABLE <url>` | `DOSSIER <chemin du clone>`, `ISSUE` | Le dépôt existe à distance : `depot cloner <url>`. |
+| `INTROUVABLE <nom>` | `ESPACE`, `ESSAYE <url>` par adresse essayée, `PROPOSITION <forge> <propriétaire>` | Nulle part. La proposition vient des dépôts déjà présents. |
+
+Pour un simple nom ou pour `owner/nom`, les adresses essayées reprennent l'hôte, la forme d'URL et le propriétaire des dépôts de l'espace, les plus fréquents d'abord, trois au plus. Git ne demande jamais de mot de passe : un dépôt inaccessible compte comme absent.
+
+`depot cloner` et `depot creer` répondent `DEPOT <chemin>`, comme `trouver`. `creer` fait un premier commit sur `main`. Avec `--distant`, il crée d'abord le dépôt distant (`gh`, `glab` ou `twg`), privé par défaut, puis y pousse ce commit et ajoute une ligne `DISTANT <url>`. Si une autre commande est lancée dans l'espace sans `-C`, elle sort en erreur et demande de choisir un dépôt.

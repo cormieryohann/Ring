@@ -1,7 +1,7 @@
 ---
 name: wayfinder
 description: "Ring, étape 1 : transforme une idée en décisions prises une par une avec l'humain, puis en spec approuvée."
-argument-hint: "<idée> ou <numéro du projet>"
+argument-hint: "[dépôt] <idée> ou <numéro du projet>"
 disable-model-invocation: true
 ---
 
@@ -9,9 +9,11 @@ disable-model-invocation: true
 
 Demande : $ARGUMENTS
 
-Lis d'abord `${CLAUDE_PLUGIN_ROOT}/references/conventions.md`. Le script de la factory est `node "${CLAUDE_PLUGIN_ROOT}/scripts/ring.mjs"`, noté `RING` ci-dessous.
+Lis d'abord `${CLAUDE_PLUGIN_ROOT}/references/conventions.md`, puis applique sa section « Choisir le dépôt ». Le script de la factory est `node "${CLAUDE_PLUGIN_ROOT}/scripts/ring.mjs"`, noté `RING` ci-dessous. Une fois le dépôt choisi, `RING` porte aussi `-C "<chemin du dépôt>"`.
 
 Cette étape produit des décisions et une spec, jamais de code.
+
+Dans un espace qui contient plusieurs dépôts, une idée peut viser un logiciel qui n'a pas encore de dépôt. Si aucun dépôt n'est désigné, ou si celui qui est désigné est `INTROUVABLE`, propose de le créer comme le disent les conventions. Fais valider le nom du dépôt par l'humain avant de le créer.
 
 - La demande est un numéro de projet : va à « Avancer ».
 - La demande est une idée : va à « Tracer la carte ».

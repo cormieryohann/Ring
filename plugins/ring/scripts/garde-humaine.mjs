@@ -7,6 +7,7 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
+import { espaceAvecRing } from './espace.mjs';
 
 const OUTIL = String.raw`\b(?:gh|glab|twg)(?:\.exe)?["']?\s`;
 /** Fusions directes, sur chaque forge : gh pr merge, glab mr merge, l'API de fusion de GitLab, twg bitbucket pull-requests merge. */
@@ -17,9 +18,15 @@ const FUSIONS = [
   /\btwg(\.exe)?["']?\s+(.*\s)?(bb|bitbucket)\s+pull-requests\s+merge\b/,
 ];
 
+/** `ring.mjs`, suivi s'il y a lieu de `-C <dépôt>`, puis de la commande. */
+const RING = (commande) => new RegExp(String.raw`ring\.mjs["']?\s+(?:-C\s+(?:"[^"]*"|'[^']*'|\S+)\s+)?["']?${commande}`);
+
 /** Renvoie la question à poser à l'humain, ou null si la commande ne le concerne pas. */
 export function raison(commande, depotRing) {
-  if (/ring\.mjs["']?\s+["']?approuver\b/.test(commande)) return 'Ring : approuves-tu ce livrable ? Cela ouvre l\'étape suivante.';
+  if (RING(String.raw`approuver\b`).test(commande)) return 'Ring : approuves-tu ce livrable ? Cela ouvre l\'étape suivante.';
+  if (RING(String.raw`depot["']?\s+["']?creer\b`).test(commande) && /\s--distant\s/.test(`${commande} `)) {
+    return 'Ring : cette commande crée un dépôt sur la forge de l\'équipe. L\'autoriser ?';
+  }
   // Le label d'approbation s'écrit ring:approuve (GitHub, GitLab) ou ring-approuve (Jira).
   if (new RegExp(OUTIL).test(commande) && /ring[:-]approuve\b/.test(commande) && /\b(edit|create|update|api)\b/.test(commande)) {
     return 'Ring : cette commande touche au label d\'approbation, réservé à l\'humain. L\'autoriser ?';
@@ -39,7 +46,8 @@ async function principal() {
   let texte = '';
   for await (const morceau of process.stdin) texte += morceau;
   const evenement = JSON.parse(texte);
-  const question = raison(evenement.tool_input?.command ?? '', () => depotAvecBranchesRing(evenement.cwd));
+  // Lancée depuis un dossier parent, la session peut fusionner dans n'importe lequel de ses dépôts.
+  const question = raison(evenement.tool_input?.command ?? '', () => depotAvecBranchesRing(evenement.cwd) || espaceAvecRing(evenement.cwd));
   if (question) {
     console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: question } }));
   }
