@@ -87,11 +87,12 @@ Sans dépôt désigné, `/ring:statut` fait le point sur tous les dépôts du do
 | Phase | Agent | Modèle |
 |---|---|---|
 | Analyse de l'épique, puis de chaque ticket | `ring:analyste` | Opus 5.5 |
-| Réalisation de chaque ticket | `ring:realisateur` | Sonnet 5.5 |
+| Réalisation du code de chaque ticket, sans tests | `ring:realisateur` | Sonnet 5.5 |
+| Tests de chaque ticket, puis de l'épique avant la relecture | `ring:testeur` | Sonnet 5.5 |
 | Relecture du diff complet | `ring:relecteur` | Opus 5.5 |
 | Pull request et constats | `ring:livreur` | Haiku 5.5 |
 
-L'orchestrateur est la session elle-même : dans Claude Code, un sous-agent ne peut pas en lancer d'autres. Il contrôle chaque ticket (diff, tests, critères), puis lance `ring.mjs livrer`, qui fusionne la pull request si elle n'est pas critique.
+L'orchestrateur est la session elle-même : dans Claude Code, un sous-agent ne peut pas en lancer d'autres. Le réalisateur écrit le code et le testeur, un autre agent, écrit les tests et les lance : celui qui code ne juge pas son propre travail. L'orchestrateur contrôle chaque ticket (diff, tests, critères), puis lance `ring.mjs livrer`, qui fusionne la pull request si elle n'est pas critique.
 
 Une pull request est **critique**, et sa fusion te revient, si elle modifie plus de 20 fichiers, plus de 300 lignes, ou touche à la base de données, à la sécurité ou aux dépendances. Ring la marque `ring:critique` et explique pourquoi. Le détail de la règle est dans [donnees.md](plugins/ring/references/donnees.md#fusion-automatique).
 
@@ -126,7 +127,7 @@ claude --plugin-dir ./plugins/ring
 ```
 
 - `plugins/ring/skills` : les consignes de chaque étape
-- `plugins/ring/agents` : l'analyste, le réalisateur, le relecteur et le livreur
+- `plugins/ring/agents` : l'analyste, le réalisateur, le testeur, le relecteur et le livreur
 - `plugins/ring/scripts/ring.mjs` : état, verrous, publication et règle de criticité, sans IA
 - `plugins/ring/scripts/forges` : un adaptateur par forge (GitHub avec `gh`, GitLab avec `glab`, Atlassian avec `twg`)
 - `plugins/ring/scripts/espace.mjs` : le choix, le clonage et la création d'un dépôt dans un dossier parent
