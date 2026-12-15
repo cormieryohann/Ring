@@ -26,7 +26,7 @@ Rends un plan qu'un autre agent suivra sans contexte :
 
 1. **Fichiers** : à créer et à modifier, avec ce qui change dans chacun.
 2. **Étapes** : dans l'ordre, chacune vérifiable.
-3. **Tests** : pour chaque critère d'acceptation, le test qui le prouve et le cas d'erreur à couvrir.
+3. **Tests**, que le `ring:testeur` écrira après le code : pour chaque critère d'acceptation, le test qui le prouve et le cas d'erreur à couvrir.
 4. **Pièges** : ce qu'il ne faut pas casser, les conventions du dépôt à suivre.
 5. **Hypothèses** : ce que la spec ne tranche pas, avec le choix le plus prudent qui reste dans son périmètre.
 
