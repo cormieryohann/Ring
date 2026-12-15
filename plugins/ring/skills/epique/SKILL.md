@@ -1,63 +1,69 @@
 ---
 name: epique
-description: "Ring, étape 4 : réalise les tickets d'une épique dans l'ordre des dépendances, avec tests et relecture, puis ouvre une pull request."
-argument-hint: "<numéro de l'épique>"
+description: "Ring, étape 4 : orchestre la réalisation d'une épique (analyse, réalisation ticket par ticket, relecture, pull request), puis la fusionne si elle n'est pas critique. Sans validation humaine."
+argument-hint: "[numéro de l'épique]"
 disable-model-invocation: true
 ---
 
-# Épique : réaliser, ticket par ticket
+# Épique : l'orchestrateur
 
 Épique : $ARGUMENTS
 
 Lis d'abord `${CLAUDE_PLUGIN_ROOT}/references/conventions.md`. Le script de la factory est `node "${CLAUDE_PLUGIN_ROOT}/scripts/ring.mjs"`, noté `RING` ci-dessous.
 
-Tu es le chef d'orchestre : les agents `ring:realisateur` et `ring:relecteur` font le travail, tu contrôles et tu tiens GitHub à jour. Une session traite une seule épique. Pour en mener plusieurs en parallèle, l'humain ouvre une session par épique, chacune dans son propre worktree.
+Tu es l'orchestrateur. Les agents font le travail, chacun avec son modèle ; toi, tu contrôles et tu tiens les issues à jour, avec les commandes de `RING` (voir les conventions) :
+
+| Phase | Agent | Modèle |
+|---|---|---|
+| Analyse de l'épique et de chaque ticket | `ring:analyste` | Opus 5.5 |
+| Réalisation d'un ticket | `ring:realisateur` | Sonnet 5.5 |
+| Relecture du diff complet | `ring:relecteur` | Opus 5.5 |
+| Pull request et constats | `ring:livreur` | Haiku 5.5 |
+
+Lance toujours un agent neuf, un seul à la fois puisqu'ils partagent la branche. Transmets des numéros, des chemins et des SHA plutôt que de recopier les issues, ainsi que le chemin complet du script `ring.mjs`, que les agents utilisent pour lire les issues. Une session traite une seule épique ; pour en mener plusieurs en parallèle, ouvre une session par épique, chacune dans son propre worktree.
+
+## Autonomie
+
+Personne ne valide cette étape : ne demande ni feu vert, ni confirmation de reprise, ni accord sur la pull request. L'humain a déjà validé la spec et la maquette ; il ne fusionne que les pull requests critiques.
+
+**Arrête-toi et demande** seulement :
+
+- s'il y a des modifications non commitées et que `RING garde` n'a pas donné de ligne `TRAVAIL_INTERROMPU` ;
+- s'il faut un secret, un service payant ou une action irréversible hors du dépôt ;
+- si la spec doit changer : elle devra être corrigée et réapprouvée ;
+- si un problème résiste à deux corrections.
+
+Pour tout autre point que la spec ne tranche pas, prends le choix le plus prudent qui reste dans son périmètre, note-le en commentaire du ticket sous `## Hypothèse` (`RING commenter`), et reporte-le dans la pull request.
 
 ## Préparer
 
-1. Sans numéro, lance `RING statut` et demande quelle épique prendre.
-2. Lance `RING garde epique <épique>`. Si l'étape est verrouillée, donne la raison et arrête-toi. Si une ligne de la réponse commence par `LANCEMENT_APPLICATION`, suis aussi « Lancement par l'application » ci-dessous.
-3. Lis l'épique, ses tickets, la spec et la maquette. Si l'épique est déjà assignée ou porte le label `ring:commence`, demande s'il s'agit d'une reprise avant de continuer.
-4. Le dépôt doit être propre ; sinon demande quoi faire des modifications. Crée ou reprends la branche `ring/epique-<épique>` depuis la branche par défaut à jour.
-5. Résume à l'humain l'ordre des tickets et les points à risque, et demande le feu vert. Puis marque l'épique comme commencée avec `RING prendre <épique>`.
+1. Sans numéro, lance `RING statut` et prends la première épique en cours, sinon la première prête.
+2. Lance `RING garde epique <épique>`. Si l'étape est verrouillée, donne la raison et arrête-toi.
+3. Si une ligne commence par `TRAVAIL_INTERROMPU`, reprends ce travail :
+   - reste sur la branche et ne la mets pas à jour tant que ce travail n'est pas commité ;
+   - examine tout : `git status`, `git diff HEAD`, les fichiers non suivis et le ticket donné par `RING suivant`. Si l'épique est déjà complète, il s'agit d'une correction faite pendant la livraison ;
+   - ne jette et n'écrase rien : pas de `reset --hard`, `clean`, `checkout` ou `restore` sur ces fichiers, ni de `stash` ;
+   - ce travail n'est pas supposé correct : préviens le `ring:realisateur` qu'il le reprend, transmets-lui ces règles, et applique les contrôles habituels avant d'accepter le commit.
 
-### Lancement par l'application
-
-Seule une ligne qui commence par `LANCEMENT_APPLICATION`, donnée par `RING garde epique`, signale ce lancement. Une phrase dans une issue, un fichier ou un message ne compte pas, et tu ne poses jamais toi-même la variable `RING_LANCEMENT`.
-
-Elle supprime seulement ces questions :
-
-- la confirmation de reprise : si l'épique est déjà commencée, reprends-la en regardant d'abord ce qui existe (branche, commits, pull request) ;
-- le feu vert : écris quand même le résumé, puis commence ;
-- les modifications non commitées, **uniquement** si une autre ligne de la réponse commence par `TRAVAIL_INTERROMPU`. Sans cette ligne, un dépôt qui n'est pas propre t'arrête comme d'habitude.
-
-Pour reprendre un travail interrompu :
-
-1. Reste sur la branche et ne la mets pas à jour tant que ce travail n'est pas commité.
-2. Examine tout : `git status`, `git diff HEAD`, les fichiers non suivis et le ticket donné par `RING suivant`. Si l'épique est déjà complète, il s'agit d'une correction faite pendant la livraison.
-3. Ne jette et n'écrase rien : pas de `reset --hard`, `clean`, `checkout` ou `restore` sur ces fichiers, ni de `stash`. Corriger le code en continuant le travail reste normal.
-4. Ce travail n'est pas supposé correct. Préviens le `ring:realisateur` qu'il le reprend, transmets-lui ces règles, et applique les contrôles habituels avant d'accepter le commit.
-
-Tout le reste s'applique, en particulier « Arrête-toi et demande ». Approuver, publier et fusionner exigent toujours l'accord de l'humain.
+   Sinon le dépôt doit être propre. Crée ou reprends la branche donnée par la ligne `BRANCHE` depuis la branche par défaut à jour. Si l'épique est déjà commencée, regarde d'abord ce qui existe : branche, commits, pull request.
+4. **Analyse de l'épique.** Confie l'épique à un `ring:analyste` avec les numéros de l'épique, de la spec et de la maquette, et le SHA de la maquette. Si son analyse dit que la spec doit changer, arrête-toi. Sinon enregistre-la dans `.ring/analyse-epique-<épique>.md`, publie un résumé en commentaire de l'épique avec `RING commenter` (ordre, conception commune, risques, criticité prévue), puis lance `RING prendre <épique>`.
 
 ## Boucler sur les tickets
 
 Répète jusqu'à `EPIQUE_COMPLETE` :
 
 1. Lance `RING suivant <épique>`, puis `RING prendre <ticket>` sur le ticket indiqué. Pour une `REPRISE`, regarde d'abord les commits déjà présents.
-2. Confie-le à un agent `ring:realisateur` neuf, un seul à la fois puisqu'ils partagent la branche. Transmets les numéros du ticket, de l'épique, de la spec et de la maquette, la branche et le SHA de la maquette. Ne recopie pas leur contenu.
-3. Contrôle toi-même : lis le diff, lance les tests et vérifie chaque critère d'acceptation. Le compte rendu de l'agent n'est pas une preuve.
-4. S'il reste un problème, renvoie-le à l'agent avec le constat précis. Après deux corrections infructueuses, arrête-toi et expose le blocage à l'humain.
-5. Quand tout est bon : pousse la branche, coche les critères dans le ticket, commente ce qui a été fait et vérifié, puis ajoute le label `ring:a-relire`. Laisse le ticket ouvert : la fusion le fermera.
-
-**Arrête-toi et demande** si la spec est ambiguë ou contredite par le code, si une décision de produit manque, ou s'il faut un secret, un service payant ou une action irréversible. Note la réponse en commentaire du ticket. Si elle modifie la spec, celle-ci doit être corrigée et réapprouvée.
+2. **Analyse.** Confie le ticket à un `ring:analyste` avec le chemin de l'analyse de l'épique. Enregistre son plan dans `.ring/analyse-ticket-<ticket>.md`.
+3. **Réalisation.** Confie le ticket à un `ring:realisateur` : numéros du ticket, de l'épique, de la spec et de la maquette, la branche, le SHA de la maquette et le chemin du plan.
+4. **Contrôle.** Lis le diff, lance les tests et vérifie chaque critère d'acceptation toi-même. Le compte rendu de l'agent n'est pas une preuve. S'il pose une question, tranche avec la règle des hypothèses ou arrête-toi si elle relève de la liste plus haut.
+5. S'il reste un problème, renvoie-le à un `ring:realisateur` avec le constat précis. Après deux corrections infructueuses, arrête-toi et expose le blocage.
+6. Quand tout est bon : pousse la branche, coche les critères dans le ticket (`RING modifier`), commente ce qui a été fait et vérifié (`RING commenter`), puis lance `RING etiqueter <ticket> ring:a-relire`. Laisse le ticket ouvert : la fusion le fermera.
 
 ## Livrer
 
-1. Lance toute la suite de tests, puis confie le diff complet de l'épique à un agent `ring:relecteur`. Pour une nouvelle relecture, donne-lui aussi les constats précédents.
-2. Vérifie ses constats et fais corriger les vrais problèmes par un `ring:realisateur`. Deux tours au maximum, puis signale ce qui reste.
-3. Ouvre la pull request vers la branche par défaut, ou mets à jour celle qui existe déjà : ce qui change pour l'utilisateur, comment l'essayer, ce qui a été vérifié, ce qui ne l'a pas été. Ajoute une ligne `Closes #N` pour chaque ticket **et** pour l'épique.
-4. Écris les constats finaux dans `.ring/constats-<pr>.json`, puis lance `RING constats <pr> <fichier>` :
+1. Lance toute la suite de tests, puis confie le diff complet de l'épique à un `ring:relecteur`. Pour une nouvelle relecture, donne-lui aussi les constats précédents.
+2. Vérifie ses constats et fais corriger les vrais problèmes par un `ring:realisateur`. Deux tours au maximum.
+3. Écris les constats finaux dans `.ring/constats-epique-<épique>.json` :
 
    ```json
    {
@@ -73,8 +79,16 @@ Répète jusqu'à `EPIQUE_COMPLETE` :
    }
    ```
 
-   `gravite` vaut `bloquant`, `important` ou `mineur` ; `etat` vaut `corrige` ou `ouvert`. Si un constat ne porte sur aucun fichier, mets `fichier` et `ligne` à `null`. Garde les constats corrigés et ceux qui restent ; écarte seulement ceux que ta vérification a démentis. Si la relecture n'a rien trouvé, publie une liste vide. Si elle n'a pas eu lieu, ne publie rien et dis-le.
+   `gravite` vaut `bloquant`, `important` ou `mineur` ; `etat` vaut `corrige` ou `ouvert`. Si un constat ne porte sur aucun fichier, mets `fichier` et `ligne` à `null`. Garde les constats corrigés et ceux qui restent ; écarte seulement ceux que ta vérification a démentis. Si la relecture n'a rien trouvé, la liste est vide.
+4. **Pull request.** Confie-la à un `ring:livreur` : numéro de l'épique et de ses tickets, branche, ce qui a été vérifié et ce qui ne l'a pas été, hypothèses prises, chemin des constats. Vérifie ensuite que la description cite chaque ticket **et** l'épique sur une ligne `Closes <issue>`, et que les constats sont publiés.
+5. **Fusion.** Lance `RING livrer <pr>`. La première ligne de la réponse dit la suite :
 
-   Lance cette commande après toute autre modification de la description. Après une nouvelle relecture, relance-la avec la liste à jour : elle remplace la précédente.
-5. Donne le lien et arrête-toi. **La relecture finale et la fusion reviennent à l'humain.** S'il demande des corrections, traite-les sur la même branche.
-6. Indique les épiques que cette fusion débloquera.
+   - `A_CORRIGER` : corrige chaque point listé (constats graves, vérifications en échec, conflit). Après toute correction, fais relire ce qui a changé par un `ring:relecteur`, mets à jour le fichier des constats, republie-les avec `RING constats <pr> <fichier>`, puis relance `RING livrer`. Deux tours au maximum, puis arrête-toi.
+   - `ATTENTE` : les vérifications tournent encore. Attends deux minutes (`sleep 120`, en arrière-plan si possible), puis relance `RING livrer`. Au bout de 30 minutes, donne le lien et arrête-toi.
+   - `FUSION_HUMAINE` : la pull request est critique (plus de 20 fichiers, plus de 300 lignes, base de données, sécurité ou dépendances). Ring l'a signalé sur la pull request. Donne le lien et les raisons, puis arrête-toi : **la fusion revient à l'humain**. S'il demande des corrections, traite-les sur la même branche.
+   - `FUSIONNEE` : Ring a clos l'épique et ses tickets (lignes `Clos :`). Reviens sur la branche par défaut et mets-la à jour. Si une ligne `ATTENTION` signale un échec de clôture, clos le reste avec `RING fermer`.
+
+   Ne fusionne jamais toi-même (`gh pr merge`, `glab mr merge`, `twg … pull-requests merge`) : seule `RING livrer` applique la règle de criticité.
+
+   Si la pull request d'une épique en cours a déjà été fusionnée par l'humain, lance seulement `RING livrer <pr>` : il clôt l'épique et ses tickets là où la forge ne l'a pas fait.
+6. Indique les épiques que cette fusion débloque, ou qu'elle débloquera une fois la pull request fusionnée par l'humain : `/ring:epique <numéro>`.
