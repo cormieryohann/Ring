@@ -50,6 +50,26 @@ Ring devine la forge d'après le dépôt distant et te la propose. Pour la suite
 
 Si tu commences directement par `/ring:wayfinder`, Ring lance le setup d'abord.
 
+### Plusieurs dépôts dans un même dossier
+
+Tu peux aussi lancer Claude Code dans un dossier parent qui contient plusieurs dépôts, `IdeaProjects` par exemple. Désigne alors le dépôt dans la commande :
+
+```text
+/ring:epique panoramix-back 12
+/ring:epique panoramix-back#12
+/ring:epique https://github.com/acme/app/issues/12
+/ring:tickets PROJ-4
+/ring:wayfinder dans menu-app : une application pour organiser les repas de la semaine
+```
+
+Ring reconnaît le nom d'un dossier, un chemin, `owner/nom`, l'URL d'un dépôt, d'une issue ou d'une pull request, et une clé Jira (le dépôt dont `.ring/config.json` vise ce projet Jira). Il cherche les dépôts dans le dossier et dans ses sous-dossiers directs.
+
+- **Le dépôt est là** : Ring y travaille. Si plusieurs dépôts conviennent, il demande lequel.
+- **Il existe à distance** : Ring propose de le cloner dans le dossier. Pour un simple nom, il essaie les forges et les propriétaires des dépôts déjà présents.
+- **Il n'existe nulle part** : au wayfinder, Ring propose de le créer, en local ou aussi sur la forge de l'équipe (GitHub, GitLab ou Bitbucket). Il te demande l'autorisation avant de créer un dépôt distant.
+
+Sans dépôt désigné, `/ring:statut` fait le point sur tous les dépôts du dossier où Ring est configuré.
+
 ### Différences entre les forges
 
 | | GitHub | GitLab | Atlassian |
@@ -92,6 +112,7 @@ Une application peut lancer le plugin et lire son état. Les formats sont décri
 - **État des projets** : `ring.mjs statut --json`, ou `ring.mjs statut <projet> --json`.
 - **Constats de la relecture** : ils sont dans la description de chaque pull request, lisibles et en JSON. Une relecture sans constat est écrite en toutes lettres.
 - **Configuration** : `ring.mjs setup <forge> [options]` écrit `.ring/config.json` sans passer par Claude.
+- **Plusieurs dépôts** : `ring.mjs depot trouver <référence>` désigne un dépôt d'un dossier parent, `depot cloner` et `depot creer` le complètent. `ring.mjs -C <dépôt> <commande>` lance n'importe quelle commande dans ce dépôt.
 - **Robot** : sous l'identité d'un robot (application GitHub, robot GitLab, compte d'application Atlassian), le travail commencé porte le label `ring:commence` au lieu d'une assignation.
 - **Lancement** : `/ring:tickets` et `/ring:epique` démarrent et reprennent sans demander, y compris avec le travail non commité d'une épique interrompue. La variable `RING_LANCEMENT` n'est plus nécessaire.
 - **Fusion** : `ring.mjs livrer <pr>` répond `A_CORRIGER`, `ATTENTE`, `FUSION_HUMAINE` ou `FUSIONNEE`.
@@ -108,6 +129,7 @@ claude --plugin-dir ./plugins/ring
 - `plugins/ring/agents` : l'analyste, le réalisateur, le relecteur et le livreur
 - `plugins/ring/scripts/ring.mjs` : état, verrous, publication et règle de criticité, sans IA
 - `plugins/ring/scripts/forges` : un adaptateur par forge (GitHub avec `gh`, GitLab avec `glab`, Atlassian avec `twg`)
+- `plugins/ring/scripts/espace.mjs` : le choix, le clonage et la création d'un dépôt dans un dossier parent
 - `plugins/ring/references` : les conventions et les formats de données
 - `plugins/ring/scripts/garde-humaine.mjs` : les demandes d'autorisation
 

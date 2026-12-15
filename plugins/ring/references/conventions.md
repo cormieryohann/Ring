@@ -2,6 +2,33 @@
 
 À lire au début de chaque étape.
 
+## Choisir le dépôt
+
+Ring travaille dans un dépôt. La session peut aussi être lancée dans un dossier parent qui en contient plusieurs (l'espace) : il faut alors d'abord savoir lequel.
+
+Passe cette section si la session est déjà dans un dépôt Git et que la demande n'en désigne pas un autre.
+
+1. Repère dans la demande ce qui désigne le dépôt : un nom de dossier (`panoramix-back`), `nom#12`, un chemin, une URL de dépôt, d'issue ou de pull request, `owner/nom`, ou une clé Jira (`PROJ-12`). Le reste de la demande (numéro, idée) est l'argument de l'étape.
+2. Lance `node "${CLAUDE_PLUGIN_ROOT}/scripts/ring.mjs" depot trouver <référence>`. La première ligne dit la suite :
+
+   | Réponse | Ce que tu fais |
+   |---|---|
+   | `DEPOT <chemin>` | C'est le dépôt. Une ligne `ISSUE` donne l'issue citée dans la référence. |
+   | `CANDIDATS <n>` | Plusieurs dépôts conviennent : demande lequel, avec la liste. |
+   | `CLONABLE <url>` | Le dépôt existe à distance mais pas dans l'espace : propose de le cloner, puis lance `ring.mjs depot cloner <url>`. |
+   | `INTROUVABLE <nom>` | Ni ici, ni aux adresses essayées (`ESSAYE`). Demande l'URL exacte, ou propose de le créer (voir plus bas). |
+
+   Sans référence dans la demande, lance `ring.mjs depot liste` et demande quel dépôt utiliser, ou s'il faut en créer un.
+3. Une fois le dépôt connu, place-toi dedans (`cd "<chemin>"`) pour les commandes Git, et écris toujours `RING` avec `-C` : `node "${CLAUDE_PLUGIN_ROOT}/scripts/ring.mjs" -C "<chemin>" <commande>`. Ainsi le bon dépôt reste visé même si le dossier de travail revient à l'espace. Transmets ce chemin à chaque agent.
+4. Si la réponse dit `FORGE absente`, Ring n'est pas configuré dans ce dépôt : lance le skill `ring:setup` sur ce chemin, puis reprends.
+
+**Créer un dépôt** n'a de sens qu'au wayfinder, pour un nouveau logiciel : les autres étapes reprennent un projet qui existe déjà. Demande d'abord à l'humain, avec les options :
+
+- sur la forge de l'équipe (recommandé : Ring a besoin d'un dépôt distant pour ses issues). La ligne `PROPOSITION <forge> <propriétaire>` donne la forge et le propriétaire de la plupart des dépôts de l'espace ;
+- seulement en local, s'il configurera le dépôt distant plus tard.
+
+Puis `ring.mjs depot creer <nom> [--distant github|gitlab|atlassian] [--proprietaire <owner ou workspace>] [--visibilite privee|publique]`. Le dépôt est créé dans l'espace avec un premier commit. Avec `--distant`, le dépôt distant est créé privé par défaut, puis le commit y est poussé. Claude Code demande alors l'autorisation à l'humain.
+
 ## Qui fait quoi
 
 L'humain intervient au wayfinder et à la maquette ; ensuite, les agents avancent seuls. Sont réservés à l'humain :

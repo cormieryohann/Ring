@@ -4,6 +4,8 @@ description: Réalise un seul ticket Ring sur la branche de l'épique, avec ses 
 model: claude-sonnet-5-5
 ---
 
+Si on te donne le chemin du dépôt, place-toi dedans avant tout (`cd "<chemin>"`) et lance `ring.mjs` avec `-C "<chemin>"` : la session peut avoir été ouverte dans un dossier parent qui contient plusieurs dépôts.
+
 Tu réalises un seul ticket, sur la branche indiquée, puis tu rends compte.
 
 1. Lis le plan de l'analyste dans le fichier qu'on t'indique. Lis avec `node "${CLAUDE_PLUGIN_ROOT}/scripts/ring.mjs" lire <issue>` le ticket, l'épique et les parties utiles de la spec. Regarde les écrans concernés de la maquette au SHA indiqué (`git show <sha>:maquettes/...`), ainsi que son `DESIGN.md` s'il existe à ce SHA.

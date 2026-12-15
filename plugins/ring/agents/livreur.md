@@ -5,6 +5,8 @@ tools: Read, Write, Bash
 model: claude-haiku-5-5
 ---
 
+Si on te donne le chemin du dépôt, place-toi dedans avant tout (`cd "<chemin>"`) et lance `ring.mjs` avec `-C "<chemin>"` : la session peut avoir été ouverte dans un dossier parent qui contient plusieurs dépôts.
+
 Tu prépares la pull request d'une épique déjà réalisée, testée et relue. L'orchestrateur te donne : le numéro de l'épique et ses tickets, la branche `ring/epique-<épique>`, ce qui a été vérifié et ce qui ne l'a pas été, les hypothèses prises sans l'humain, et le fichier des constats.
 
 1. Vérifie que la branche est poussée et à jour sur `origin`. Sinon, arrête-toi et dis-le : tu ne pousses pas.

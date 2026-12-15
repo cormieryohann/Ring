@@ -9,6 +9,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve as chemin } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ErreurRing } from './forges/commun.mjs';
+import { commandeDepot, messageEspace } from './espace.mjs';
 import { TYPES_JIRA } from './forges/atlassian.mjs';
 import { forgeGithub } from './forges/github.mjs';
 import { FORGES, SANS_CONFIG, creerForge, detecterForge, dossierRing, ecrireConfig, lireConfig } from './forges/index.mjs';
@@ -566,7 +567,7 @@ async function issueRing(forge, numero) {
 // ---------- Commandes ----------
 
 /** Commandes qui n'ont pas besoin de la forge, ou qui la construisent elles-mêmes. */
-const SANS_FORGE = new Set(['setup', 'verifier']);
+const SANS_FORGE = new Set(['setup', 'verifier', 'depot']);
 
 export const commandes = {
   /**
@@ -603,6 +604,13 @@ export const commandes = {
     const pret = await preparer(forge, cwd);
     const fichier = await ecrireConfig(cwd, config);
     return `Configuration écrite : ${fichier} (${FORGES[nom]}). Commite ce fichier pour que toute l'équipe l'utilise.\n${pret}`;
+  },
+
+  /** Choisit, clone ou crée un dépôt dans un dossier qui en contient plusieurs (l'espace). */
+  async depot({ lanceurs, cwd }, args) {
+    const { positionnels: [action, ...reste], options } = lireOptions(args, ['espace', 'dossier', 'distant', 'proprietaire', 'visibilite']);
+    if (options.visibilite && !['privee', 'publique'].includes(options.visibilite)) throw new ErreurRing('--visibilite attendue : privee ou publique.');
+    return commandeDepot({ cwd, lanceurs }, action, reste, { ...options, publique: options.visibilite === 'publique' });
   },
 
   async init(forge, _args, _env, cwd) {
@@ -907,7 +915,13 @@ async function preparer(forge, cwd) {
   return `${nom} est prêt (${crees} label(s) créé(s)).`;
 }
 
-const AIDE = `Usage : ring.mjs <commande>
+const AIDE = `Usage : ring.mjs [-C <dépôt>] <commande>
+  -C <dépôt>                lance la commande dans ce dépôt, comme git -C
+  depot liste               dépôts de l'espace (le dossier parent) et leur configuration Ring
+  depot trouver <réf>       dépôt désigné par un nom, un chemin, une URL, owner/nom, nom#12 ou PROJ-12
+  depot cloner <réf> [--dossier nom]       clone dans l'espace un dépôt distant
+  depot creer <nom> [--distant github|gitlab|atlassian] [--proprietaire p] [--visibilite privee|publique]
+                            crée un dépôt dans l'espace, et son dépôt distant s'il est demandé
   setup [forge] [options]   choisit la forge : github, gitlab ou atlassian (sans argument : ce qui est détecté)
   init                      prépare le dépôt (accès, labels)
   statut [projet] [--json]  avancement et prochaine action (en données avec --json)
@@ -933,6 +947,12 @@ const AIDE = `Usage : ring.mjs <commande>
  * sans elle, la forge vient de .ring/config.json.
  */
 export async function executer(argv, source, env = process.env, cwd = process.cwd()) {
+  if (argv[0] === '-C') {
+    if (!argv[1]) throw new ErreurRing('Chemin du dépôt attendu après -C.');
+    cwd = chemin(cwd, argv[1]);
+    if (!existsSync(cwd)) throw new ErreurRing(`Dossier introuvable : ${cwd}`);
+    argv = argv.slice(2);
+  }
   const [nom, ...args] = argv;
   if (!Object.hasOwn(commandes, nom ?? '')) throw new ErreurRing(AIDE);
   const lanceurs = typeof source === 'function' ? { gh: source } : source?.issues ? {} : (source ?? {});
@@ -942,7 +962,7 @@ export async function executer(argv, source, env = process.env, cwd = process.cw
   else if (source?.issues) forge = source;
   else {
     const config = await lireConfig(cwd);
-    if (!config) throw new ErreurRing(SANS_CONFIG);
+    if (!config) throw new ErreurRing(messageEspace(cwd) ?? SANS_CONFIG);
     forge = creerForge(config, lanceurs);
   }
   affiche = forge.affiche;

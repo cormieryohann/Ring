@@ -1,7 +1,7 @@
 ---
 name: tickets
 description: "Ring, étape 3 : découpe la spec et la maquette approuvées en épiques et en tickets, puis les publie dans l'outil de l'équipe sans validation humaine."
-argument-hint: "<numéro du projet>"
+argument-hint: "[dépôt] <numéro du projet>"
 disable-model-invocation: true
 ---
 
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Projet : $ARGUMENTS
 
-Lis d'abord `${CLAUDE_PLUGIN_ROOT}/references/conventions.md`. Le script de la factory est `node "${CLAUDE_PLUGIN_ROOT}/scripts/ring.mjs"`, noté `RING` ci-dessous.
+Lis d'abord `${CLAUDE_PLUGIN_ROOT}/references/conventions.md`, puis applique sa section « Choisir le dépôt ». Le script de la factory est `node "${CLAUDE_PLUGIN_ROOT}/scripts/ring.mjs"`, noté `RING` ci-dessous. Une fois le dépôt choisi, `RING` porte aussi `-C "<chemin du dépôt>"`.
 
 1. **Porte.** Lance `RING garde tickets <projet>`. Si l'étape est verrouillée, donne la raison et arrête-toi. Sans numéro de projet, passe par `RING statut`.
 2. **Contexte.** Lis la spec, la maquette (issue et fichiers, au SHA indiqué) et le code existant.

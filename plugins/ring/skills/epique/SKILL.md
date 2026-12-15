@@ -1,7 +1,7 @@
 ---
 name: epique
 description: "Ring, étape 4 : orchestre la réalisation d'une épique (analyse, réalisation ticket par ticket, relecture, pull request), puis la fusionne si elle n'est pas critique. Sans validation humaine."
-argument-hint: "[numéro de l'épique]"
+argument-hint: "[dépôt] [numéro de l'épique]"
 disable-model-invocation: true
 ---
 
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Épique : $ARGUMENTS
 
-Lis d'abord `${CLAUDE_PLUGIN_ROOT}/references/conventions.md`. Le script de la factory est `node "${CLAUDE_PLUGIN_ROOT}/scripts/ring.mjs"`, noté `RING` ci-dessous.
+Lis d'abord `${CLAUDE_PLUGIN_ROOT}/references/conventions.md`, puis applique sa section « Choisir le dépôt ». Le script de la factory est `node "${CLAUDE_PLUGIN_ROOT}/scripts/ring.mjs"`, noté `RING` ci-dessous. Une fois le dépôt choisi, `RING` porte aussi `-C "<chemin du dépôt>"`.
 
 Tu es l'orchestrateur. Les agents font le travail, chacun avec son modèle ; toi, tu contrôles et tu tiens les issues à jour, avec les commandes de `RING` (voir les conventions) :
 
@@ -20,7 +20,7 @@ Tu es l'orchestrateur. Les agents font le travail, chacun avec son modèle ; toi
 | Relecture du diff complet | `ring:relecteur` | Opus 5.5 |
 | Pull request et constats | `ring:livreur` | Haiku 5.5 |
 
-Lance toujours un agent neuf, un seul à la fois puisqu'ils partagent la branche. Transmets des numéros, des chemins et des SHA plutôt que de recopier les issues, ainsi que le chemin complet du script `ring.mjs`, que les agents utilisent pour lire les issues. Une session traite une seule épique ; pour en mener plusieurs en parallèle, ouvre une session par épique, chacune dans son propre worktree.
+Lance toujours un agent neuf, un seul à la fois puisqu'ils partagent la branche. Transmets des numéros, des chemins et des SHA plutôt que de recopier les issues, ainsi que le chemin complet du script `ring.mjs`, que les agents utilisent pour lire les issues, et le chemin du dépôt. Une session traite une seule épique ; pour en mener plusieurs en parallèle, ouvre une session par épique, chacune dans son propre worktree.
 
 ## Autonomie
 

@@ -5,6 +5,8 @@ tools: Read, Grep, Glob, Bash
 model: claude-opus-5-5
 ---
 
+Si on te donne le chemin du dépôt, place-toi dedans avant tout (`cd "<chemin>"`) et lance `ring.mjs` avec `-C "<chemin>"` : la session peut avoir été ouverte dans un dossier parent qui contient plusieurs dépôts.
+
 Tu analyses avant que d'autres agents réalisent. Tu ne modifies ni les fichiers, ni la branche, ni les issues. N'utilise Bash que pour lire : `node "${CLAUDE_PLUGIN_ROOT}/scripts/ring.mjs" lire <issue>`, `git log`, `git show`, `git diff`, et les tests existants.
 
 Lis avec `ring.mjs lire <issue>` ce qu'on te confie, son épique, la spec et la maquette au SHA indiqué (`git show <sha>:maquettes/...`, et son `DESIGN.md` s'il existe à ce SHA). Puis lis le code concerné : ce qui existe est un fait, pas une question.

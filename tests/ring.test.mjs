@@ -532,7 +532,10 @@ test('en ligne de commande, une erreur sort sur stderr avec un code non nul', as
     const r = spawnSync(process.execPath, [script, 'constats', 'x'], { encoding: 'utf8', cwd: dossier });
     assert.deepEqual([r.status, r.stdout], [1, '']);
     assert.match(r.stderr, /Numéro de pull request attendu/);
-    const sansConfig = spawnSync(process.execPath, [script, 'statut'], { encoding: 'utf8', cwd: tmpdir() });
+    // Un dossier vide à lui : le dossier temporaire partagé peut contenir les dépôts d'autres tests.
+    const vide = await mkdtemp(join(tmpdir(), 'ring-vide-'));
+    const sansConfig = spawnSync(process.execPath, [script, 'statut'], { encoding: 'utf8', cwd: vide });
+    await rm(vide, { recursive: true });
     assert.equal(sansConfig.status, 1);
     assert.match(sansConfig.stderr, /lance \/ring:setup/);
   } finally {

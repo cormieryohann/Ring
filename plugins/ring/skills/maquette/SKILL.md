@@ -1,7 +1,7 @@
 ---
 name: maquette
 description: "Ring, étape 2 : construit une maquette front-end cliquable, sans back-end, à partir de la spec approuvée, avec Impeccable pour le design."
-argument-hint: "<numéro du projet>"
+argument-hint: "[dépôt] <numéro du projet>"
 disable-model-invocation: true
 ---
 
@@ -9,7 +9,7 @@ disable-model-invocation: true
 
 Projet : $ARGUMENTS
 
-Lis d'abord `${CLAUDE_PLUGIN_ROOT}/references/conventions.md`. Le script de la factory est `node "${CLAUDE_PLUGIN_ROOT}/scripts/ring.mjs"`, noté `RING` ci-dessous.
+Lis d'abord `${CLAUDE_PLUGIN_ROOT}/references/conventions.md`, puis applique sa section « Choisir le dépôt ». Le script de la factory est `node "${CLAUDE_PLUGIN_ROOT}/scripts/ring.mjs"`, noté `RING` ci-dessous. Une fois le dépôt choisi, `RING` porte aussi `-C "<chemin du dépôt>"`.
 
 **Design avec [Impeccable](https://impeccable.style).** Le skill `impeccable` donne à la maquette son niveau de design : contexte produit, choix d'une direction, critique et finitions. Ses commandes s'écrivent `impeccable <commande>` ci-dessous. S'il n'est pas disponible dans la session, propose à l'humain de l'installer : `/plugin marketplace add pbakaus/impeccable`, puis `/plugin`, Discover, Impeccable, et relancer Claude Code avant de reprendre `/ring:maquette`. S'il préfère s'en passer, continue sans et dis-le dans l'issue. Le détecteur `npx --yes impeccable detect` fonctionne même sans le skill.
 
