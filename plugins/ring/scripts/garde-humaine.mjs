@@ -1,21 +1,31 @@
 #!/usr/bin/env node
 // Hook PreToolUse : les actes qui reviennent à l'humain passent par une demande
 // d'autorisation de Claude Code, même si l'agent croit avoir déjà son accord.
+// L'humain valide la spec et la maquette ; une fusion automatique ne passe que par
+// `ring.mjs livrer`, qui applique la règle de criticité : une fusion directe (gh, glab, twg) reste à l'humain.
 // C'est un garde-fou contre l'erreur, pas une barrière contre un contournement volontaire.
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
 
+const OUTIL = String.raw`\b(?:gh|glab|twg)(?:\.exe)?["']?\s`;
+/** Fusions directes, sur chaque forge : gh pr merge, glab mr merge, l'API de fusion de GitLab, twg bitbucket pull-requests merge. */
+const FUSIONS = [
+  /\bgh(\.exe)?["']?\s+pr\s+merge\b/,
+  /\bglab(\.exe)?["']?\s+mr\s+merge\b/,
+  /\bglab(\.exe)?["']?\s+api\b.*merge_requests\/[^/\s]+\/merge\b/,
+  /\btwg(\.exe)?["']?\s+(.*\s)?(bb|bitbucket)\s+pull-requests\s+merge\b/,
+];
+
 /** Renvoie la question à poser à l'humain, ou null si la commande ne le concerne pas. */
 export function raison(commande, depotRing) {
-  const acte = /ring\.mjs["']?\s+["']?(approuver|publier)\b/.exec(commande)?.[1];
-  if (acte === 'approuver') return 'Ring : approuves-tu ce livrable ? Cela ouvre l\'étape suivante.';
-  if (acte === 'publier') return 'Ring : publier ce découpage en issues GitHub ?';
-  if (/\bgh(\.exe)?["']?\s/.test(commande) && /ring:approuve\b/.test(commande) && /\b(edit|create|api)\b/.test(commande)) {
+  if (/ring\.mjs["']?\s+["']?approuver\b/.test(commande)) return 'Ring : approuves-tu ce livrable ? Cela ouvre l\'étape suivante.';
+  // Le label d'approbation s'écrit ring:approuve (GitHub, GitLab) ou ring-approuve (Jira).
+  if (new RegExp(OUTIL).test(commande) && /ring[:-]approuve\b/.test(commande) && /\b(edit|create|update|api)\b/.test(commande)) {
     return 'Ring : cette commande touche au label d\'approbation, réservé à l\'humain. L\'autoriser ?';
   }
-  if (/\bgh(\.exe)?["']?\s+pr\s+merge\b/.test(commande) && depotRing()) {
-    return 'Ring : la fusion d\'une pull request te revient. L\'autoriser ?';
+  if (FUSIONS.some((r) => r.test(commande)) && depotRing()) {
+    return 'Ring : une fusion directe contourne la règle de criticité (ring.mjs livrer). L\'autoriser ?';
   }
   return null;
 }

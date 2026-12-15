@@ -1,6 +1,6 @@
 ---
 name: tickets
-description: "Ring, étape 3 : découpe la spec et la maquette approuvées en épiques et en tickets, puis les publie sur GitHub après accord."
+description: "Ring, étape 3 : découpe la spec et la maquette approuvées en épiques et en tickets, puis les publie dans l'outil de l'équipe sans validation humaine."
 argument-hint: "<numéro du projet>"
 disable-model-invocation: true
 ---
@@ -47,7 +47,6 @@ Lis d'abord `${CLAUDE_PLUGIN_ROOT}/references/conventions.md`. Le script de la f
    ```
 
    `bloque_par` cite des clés du même niveau : des épiques pour une épique, des tickets de la même épique pour un ticket. Si un ticket dépend d'une autre épique, déclare la dépendance entre les épiques.
-5. **Contrôle.** Lance `RING verifier <fichier>` et corrige les erreurs. Vérifie aussi que chaque parcours, règle et écran de la spec est couvert par au moins un ticket, et qu'aucun ticket ne sort du périmètre.
-6. **Relecture.** Présente le découpage : épiques, tickets, dépendances, et ce qui peut avancer en parallèle. Demande si la taille et l'ordre conviennent, puis itère.
-7. **Publication.** Quand l'humain est satisfait, lance `RING publier <fichier>`. En cas de coupure, relance la même commande : les issues déjà créées sont réutilisées.
-8. Lance `RING statut <projet>` et indique les épiques prêtes : `/ring:epique <numéro>`.
+5. **Contrôle.** Lance `RING verifier <fichier>` et corrige les erreurs. Vérifie aussi que chaque parcours, règle et écran de la spec est couvert par au moins un ticket, et qu'aucun ticket ne sort du périmètre. Vise des épiques qui restent sous 20 fichiers et 300 lignes, sans mêler base de données ou sécurité au reste : elles pourront être fusionnées sans attendre l'humain.
+6. **Publication.** Personne ne valide le découpage : lance `RING publier <fichier>` dès que le contrôle est bon. En cas de coupure, relance la même commande : les issues déjà créées sont réutilisées. Si la spec ne permet pas de découper sans trancher une question de produit, arrête-toi et demande : la spec devra être corrigée et réapprouvée.
+7. Lance `RING statut <projet>`. Résume le découpage publié (épiques, dépendances, ce qui peut avancer en parallèle) et indique les épiques prêtes : `/ring:epique <numéro>`.

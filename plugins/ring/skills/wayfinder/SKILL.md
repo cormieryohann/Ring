@@ -19,11 +19,11 @@ Cette étape produit des décisions et une spec, jamais de code.
 
 ## Tracer la carte
 
-1. Lance `RING init`. En cas d'échec, explique la correction à faire et arrête-toi.
+1. Lance `RING init`. Si Ring n'est pas configuré dans ce dépôt, lance le skill `ring:setup`, puis reprends. En cas d'autre échec, explique la correction à faire et arrête-toi.
 2. Explore le dépôt : ce qui existe déjà est un fait, pas une question.
 3. **Fixe la destination.** Demande à l'humain pour qui est le produit, quel problème il règle et à quoi on saura que c'est réussi. Reformule en deux phrases et fais-les confirmer.
 4. **Balaye en largeur** avant de creuser : utilisateurs et droits, parcours, données, écrans, intégrations, contraintes techniques, sécurité et données personnelles, exploitation, hors périmètre. Repère ce qui reste à trancher.
-5. Crée l'issue du projet (label `ring:projet`), avec ce corps :
+5. Crée l'issue du projet avec `RING creer projet "<titre>" --corps <fichier>`, ce corps :
 
    ```markdown
    ## Destination
@@ -32,18 +32,18 @@ Cette étape produit des décisions et une spec, jamais de code.
    ## Hors périmètre
    ```
 
-6. Crée une issue `ring:decision` par question **déjà formulable précisément**, avec le projet comme parent et les dépendances entre décisions. Son corps contient `## Question`, `## Options` et `## Recommandation`. Ce qui n'est pas encore formulable va dans « Encore flou » : ne le découpe pas d'avance.
+6. Crée une décision par question **déjà formulable précisément** : `RING creer decision "<question>" --parent <projet> [--bloque-par <décisions>] --corps <fichier>`. Son corps contient `## Question`, `## Options` et `## Recommandation`. Ce qui n'est pas encore formulable va dans « Encore flou » : ne le découpe pas d'avance.
 
    Si tout est déjà clair, ne crée aucune décision et passe à « Écrire la spec ».
 7. Montre la carte, puis propose de commencer à trancher.
 
 ## Avancer
 
-1. Lance `RING statut <projet>` et lis l'issue du projet. Si toutes les décisions sont prises, va à « Écrire la spec ».
+1. Lance `RING statut <projet>` et lis le projet avec `RING lire <projet>`. Si toutes les décisions sont prises, va à « Écrire la spec ».
 2. Choisis la première décision prête (ou celle que l'humain désigne) et marque-la comme commencée avec `RING prendre <décision>`. Si elle est assignée à quelqu'un d'autre, prends la suivante.
-3. Prépare le terrain : lis l'issue et les décisions liées. Si un fait manque, cherche-le, au besoin avec un sous-agent.
+3. Prépare le terrain : lis la décision et celles qui lui sont liées avec `RING lire`. Si un fait manque, cherche-le, au besoin avec un sous-agent.
 4. Pose la question à l'humain et creuse jusqu'à obtenir une réponse sans ambiguïté. Pour une question d'apparence ou de navigation, note la préférence et laisse la maquette trancher.
-5. Enregistre : commentaire `## Réponse` (choix, raison, options écartées), clôture de l'issue, puis une ligne dans « Décisions prises » du projet avec le lien.
+5. Enregistre : `RING fermer <décision> --commentaire <fichier>`, avec un commentaire `## Réponse` (choix, raison, options écartées), puis une ligne dans « Décisions prises » du projet avec le lien (`RING modifier <projet> --corps <fichier>`).
 6. Mets la carte à jour : ce qui est devenu formulable sort de « Encore flou » et devient une décision ; ce qui dépasse la destination va dans « Hors périmètre » ; une décision rendue caduque est close avec l'explication.
 7. Propose la décision suivante. Après quatre ou cinq décisions, conseille plutôt de reprendre dans une nouvelle session avec `/ring:wayfinder <projet>` : rien ne sera perdu.
 
@@ -52,7 +52,7 @@ Cette étape produit des décisions et une spec, jamais de code.
 À faire quand aucune décision n'est ouverte et que « Encore flou » est vide.
 
 1. Synthétise uniquement ce qui a été décidé. S'il manque quelque chose, crée la décision au lieu de combler le trou.
-2. Crée ou mets à jour l'issue `ring:spec`, rattachée au projet :
+2. Crée la spec avec `RING creer spec "<titre>" --parent <projet> --corps <fichier>`, ou mets à jour celle qui existe avec `RING modifier <spec> --corps <fichier>` :
 
    ```markdown
    ## Problème

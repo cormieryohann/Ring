@@ -1,5 +1,5 @@
 {
-  "description": "Demande l'accord de l'humain pour les approbations, la publication du découpage et les fusions",
+  "description": "Demande l'accord de l'humain pour les approbations et les fusions qui contournent la règle de criticité",
   "hooks": {
     "PreToolUse": [
       {

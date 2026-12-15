@@ -1,35 +1,87 @@
 # Ring
 
-Ring est une factory de création de logiciels : des agents préparent et réalisent, un humain décide. C'est un plugin Claude Code qui mène une idée jusqu'à des pull requests prêtes à relire, en quatre étapes. Tout le suivi vit dans les issues GitHub du projet.
+Ring est une factory de création de logiciels : un humain décide de quoi construire, des agents le construisent. C'est un plugin Claude Code qui mène une idée jusqu'à du code fusionné, en quatre étapes. L'humain intervient aux deux premières ; ensuite, les agents avancent seuls et ne lui laissent que les pull requests critiques. Tout le suivi vit dans l'outil de ton équipe : GitHub, GitLab, ou la suite Atlassian (Jira et Bitbucket).
 
 | Étape | Commande | Ce que tu obtiens | Ce que tu valides |
 |---|---|---|---|
+| 0. Setup | `/ring:setup` | Le choix de l'outil de l'équipe, une fois par dépôt | L'outil |
 | 1. Specs | `/ring:wayfinder <idée>` | Une carte des décisions, tranchées une par une, puis une spec | La spec |
 | 2. Maquette | `/ring:maquette <projet>` | Un front-end cliquable avec des données fictives, sans back-end | Les écrans |
-| 3. Tickets | `/ring:tickets <projet>` | Des épiques et leurs tickets, avec dépendances et critères | Le découpage, avant publication |
-| 4. Réalisation | `/ring:epique <épique>` | Les tickets réalisés, testés et relus, dans une pull request | La pull request, que tu fusionnes |
+| 3. Tickets | `/ring:tickets <projet>` | Des épiques et leurs tickets, avec dépendances et critères | Rien : publiés directement |
+| 4. Réalisation | `/ring:epique <épique>` | Les tickets analysés, réalisés, testés et relus, dans une pull request fusionnée si elle n'est pas critique | Seulement les pull requests critiques, que tu fusionnes |
 
 `/ring:statut` indique à tout moment où tu en es et quelle commande lancer.
 
 ## Installation
 
-Il faut [Node.js](https://nodejs.org) 20 ou plus, Git et [GitHub CLI](https://cli.github.com) connecté (`gh auth login`). Dans Claude Code :
+Il faut [Node.js](https://nodejs.org) 20 ou plus, Git, et l'outil en ligne de commande de ta forge, connecté :
+
+| Forge | Outil | Le dépôt |
+|---|---|---|
+| GitHub | [GitHub CLI](https://cli.github.com) (`gh auth login`) | sur GitHub, avec les issues activées |
+| GitLab | [glab](https://gitlab.com/gitlab-org/cli) (`glab auth login`) | sur GitLab, avec les issues activées |
+| Atlassian | `twg`, connecté à ton site Atlassian | sur Bitbucket, avec un projet Jira pour les issues |
+
+Dans Claude Code :
 
 ```text
 /plugin install ring --marketplace cormieryohann/Ring
 ```
 
-Ouvre ensuite le dépôt du logiciel à créer. Il doit être sur GitHub, avec les issues activées et au moins un commit, puis :
+Pour le design des maquettes, installe aussi [Impeccable](https://impeccable.style) :
+
+```text
+/plugin marketplace add pbakaus/impeccable
+```
+
+puis choisis Impeccable dans `/plugin`, onglet Discover. Sans lui, `/ring:maquette` fonctionne quand même, avec un design moins encadré.
+
+Ouvre ensuite le dépôt du logiciel à créer, avec au moins un commit, et choisis l'outil de l'équipe :
+
+```text
+/ring:setup
+```
+
+Ring devine la forge d'après le dépôt distant et te la propose. Pour la suite Atlassian, il demande aussi la clé du projet Jira et le statut d'un ticket terminé. Le choix est écrit dans `.ring/config.json` : commite ce fichier pour que toute l'équipe l'utilise. Puis :
 
 ```text
 /ring:wayfinder une application pour organiser les repas de la semaine
 ```
 
+Si tu commences directement par `/ring:wayfinder`, Ring lance le setup d'abord.
+
+### Différences entre les forges
+
+| | GitHub | GitLab | Atlassian |
+|---|---|---|---|
+| Une issue s'écrit | `#12` | `#12` | `PROJ-12` |
+| Parent et dépendances | liens natifs | ligne `[ring]` invisible dans la description | ligne `[ring]` visible, plus le parent Jira natif |
+| Labels Ring | `ring:spec`… | `ring:spec`… | `ring-spec`… |
+| Marque d'une pull request critique | label `ring:critique` | label `ring:critique` | commentaire `[ring:critique]` |
+| Clôture après fusion | par la forge et par Ring | par Ring | par Ring, au statut choisi au setup |
+
+## L'orchestrateur
+
+`/ring:epique` orchestre la réalisation et confie chaque phase à un agent, avec le modèle qui lui convient :
+
+| Phase | Agent | Modèle |
+|---|---|---|
+| Analyse de l'épique, puis de chaque ticket | `ring:analyste` | Opus 5.5 |
+| Réalisation de chaque ticket | `ring:realisateur` | Sonnet 5.5 |
+| Relecture du diff complet | `ring:relecteur` | Opus 5.5 |
+| Pull request et constats | `ring:livreur` | Haiku 5.5 |
+
+L'orchestrateur est la session elle-même : dans Claude Code, un sous-agent ne peut pas en lancer d'autres. Il contrôle chaque ticket (diff, tests, critères), puis lance `ring.mjs livrer`, qui fusionne la pull request si elle n'est pas critique.
+
+Une pull request est **critique**, et sa fusion te revient, si elle modifie plus de 20 fichiers, plus de 300 lignes, ou touche à la base de données, à la sécurité ou aux dépendances. Ring la marque `ring:critique` et explique pourquoi. Le détail de la règle est dans [donnees.md](plugins/ring/references/donnees.md#fusion-automatique).
+
 ## Ce qui te revient
 
 - **Les étapes sont verrouillées.** La maquette attend une spec approuvée, les tickets attendent une maquette approuvée, et une épique attend la fusion de celles dont elle dépend.
 - **Un accord porte sur un texte précis.** Si la spec ou l'issue de la maquette change après ton accord, il devient caduc et Ring te le redemande.
-- **Claude Code te demande l'autorisation** avant d'enregistrer une approbation, de publier un découpage ou de fusionner une pull request. Ce garde-fou évite les erreurs d'un agent ; il ne remplace pas la protection de branche de GitHub, à activer sur tes projets.
+- **Après la maquette, personne ne te demande rien**, sauf s'il faut un secret, un service payant, une action irréversible ou une correction de la spec. Ce que la spec ne tranchait pas est noté comme hypothèse dans le ticket et dans la pull request.
+- **Claude Code te demande l'autorisation** avant d'enregistrer une approbation, ou si un agent tente de fusionner sans passer par la règle de criticité. Ce garde-fou évite les erreurs d'un agent ; il ne remplace pas la protection de branche de ta forge. Pour garder la fusion automatique, exige que les vérifications passent plutôt qu'une revue : une revue obligatoire bloque toute fusion par Ring.
+- **Tu peux toujours reprendre la main** : pose le label `ring:critique` sur une pull request (sur Bitbucket, un commentaire contenant `[ring:critique]`) pour la fusionner toi-même. Une fois fusionnée, relance `/ring:epique` : Ring clôt l'épique et ses tickets.
 
 Pour avancer sur plusieurs épiques à la fois, ouvre une session par épique, chacune dans son propre worktree.
 
@@ -39,10 +91,10 @@ Une application peut lancer le plugin et lire son état. Les formats sont décri
 
 - **État des projets** : `ring.mjs statut --json`, ou `ring.mjs statut <projet> --json`.
 - **Constats de la relecture** : ils sont dans la description de chaque pull request, lisibles et en JSON. Une relecture sans constat est écrite en toutes lettres.
-- **Robot** : sous l'identité d'une application GitHub, le travail commencé porte le label `ring:commence` au lieu d'une assignation.
-- **Lancement sans feu vert** : avec `RING_LANCEMENT=application` dans l'environnement, `/ring:epique` démarre et reprend sans demander, y compris avec le travail non commité d'une épique interrompue. Les autres questions, les validations et les demandes d'autorisation restent.
-
-Dans un terminal, sans cette variable, Ring demande toujours ton feu vert.
+- **Configuration** : `ring.mjs setup <forge> [options]` écrit `.ring/config.json` sans passer par Claude.
+- **Robot** : sous l'identité d'un robot (application GitHub, robot GitLab, compte d'application Atlassian), le travail commencé porte le label `ring:commence` au lieu d'une assignation.
+- **Lancement** : `/ring:tickets` et `/ring:epique` démarrent et reprennent sans demander, y compris avec le travail non commité d'une épique interrompue. La variable `RING_LANCEMENT` n'est plus nécessaire.
+- **Fusion** : `ring.mjs livrer <pr>` répond `A_CORRIGER`, `ATTENTE`, `FUSION_HUMAINE` ou `FUSIONNEE`.
 
 ## Développement
 
@@ -53,11 +105,12 @@ claude --plugin-dir ./plugins/ring
 ```
 
 - `plugins/ring/skills` : les consignes de chaque étape
-- `plugins/ring/agents` : le réalisateur et le relecteur
-- `plugins/ring/scripts/ring.mjs` : état, verrous et publication, sans IA
+- `plugins/ring/agents` : l'analyste, le réalisateur, le relecteur et le livreur
+- `plugins/ring/scripts/ring.mjs` : état, verrous, publication et règle de criticité, sans IA
+- `plugins/ring/scripts/forges` : un adaptateur par forge (GitHub avec `gh`, GitLab avec `glab`, Atlassian avec `twg`)
 - `plugins/ring/references` : les conventions et les formats de données
 - `plugins/ring/scripts/garde-humaine.mjs` : les demandes d'autorisation
 
 ## Inspiration
 
-L'étape wayfinder et le découpage en tranches verticales s'inspirent des [skills de Matt Pocock](https://github.com/mattpocock/skills) (licence MIT).
+L'étape wayfinder et le découpage en tranches verticales s'inspirent des [skills de Matt Pocock](https://github.com/mattpocock/skills) (licence MIT). Le design des maquettes s'appuie sur [Impeccable](https://github.com/pbakaus/impeccable) de Paul Bakaus (licence Apache 2.0).

@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { raison } from '../plugins/ring/scripts/garde-humaine.mjs';
-import { LABELS, blocConstats, empreinte, executer, ordonner, poserConstats, verifierConstats, verifierDecoupage } from '../plugins/ring/scripts/ring.mjs';
+import { LABELS, blocConstats, criticite, empreinte, etatVerifications, executer, ordonner, poserConstats, verifierConstats, verifierDecoupage } from '../plugins/ring/scripts/ring.mjs';
 
 /** Faux GitHub en mémoire, avec la même forme de JSON que gh. */
-function fauxGitHub({ login = 'alice', labels = Object.keys(LABELS), droit = 'WRITE' } = {}) {
+function fauxGitHub({ login = 'alice', labels = Object.keys(LABELS), droit = 'WRITE', fusions = { squashMergeAllowed: true, mergeCommitAllowed: true, rebaseMergeAllowed: true } } = {}) {
   const issues = new Map();
   const prs = new Map();
   const appels = [];
@@ -29,7 +29,7 @@ function fauxGitHub({ login = 'alice', labels = Object.keys(LABELS), droit = 'WR
     const option = (nom) => (args.includes(nom) ? args[args.indexOf(nom) + 1] : undefined);
     const [objet, action, numero] = args;
     if (objet === 'auth') return '';
-    if (objet === 'repo') return JSON.stringify({ nameWithOwner: 'o/r', hasIssuesEnabled: true, isEmpty: false, viewerPermission: droit });
+    if (objet === 'repo') return JSON.stringify({ nameWithOwner: 'o/r', hasIssuesEnabled: true, isEmpty: false, viewerPermission: droit, ...fusions });
     if (objet === 'label') {
       if (action === 'list') return JSON.stringify(labels.map((name) => ({ name })));
       assert.ok(!labels.includes(numero), 'label déjà présent');
@@ -44,8 +44,22 @@ function fauxGitHub({ login = 'alice', labels = Object.keys(LABELS), droit = 'WR
       return '';
     }
     if (objet === 'pr') {
-      if (!prs.has(Number(numero))) throw new Error('pull request introuvable');
-      return JSON.stringify(prs.get(Number(numero)));
+      const pr = prs.get(Number(numero));
+      if (!pr) throw new Error('pull request introuvable');
+      if (action === 'diff') {
+        if (pr.diff === null) throw new Error('diff trop grand');
+        return pr.diff ?? '';
+      }
+      if (action === 'edit') {
+        assert.ok(labels.includes(option('--add-label')), 'label inexistant');
+        pr.labels = [...(pr.labels ?? []), { name: option('--add-label') }];
+      } else if (action === 'comment') (pr.commentaires ??= []).push(entree);
+      else if (action === 'merge') {
+        if (pr.refus) throw new Error(pr.refus);
+        pr.fusion = args.slice(3);
+        pr.state = 'MERGED';
+      } else return JSON.stringify(pr);
+      return '';
     }
     if (action === 'list') {
       // Le vrai filtre --label est en retard de plusieurs secondes : Ring ne doit pas s'y fier.
@@ -230,12 +244,21 @@ test('le hook demande l\'accord pour les actes humains seulement', () => {
   const non = () => false;
   for (const c of [
     'node "C:/p/scripts/ring.mjs" approuver 3',
-    'node C:/p/scripts/ring.mjs publier .ring/d.json',
-    'node ring.mjs verifier a.json && node ring.mjs publier a.json',
+    'node ring.mjs verifier a.json && node ring.mjs approuver 3',
     'gh issue edit 3 --add-label "ring:approuve"',
     'gh pr merge 4 --squash',
+    'glab mr merge 4',
+    "glab api projects/:fullpath/merge_requests/4/merge --method PUT",
+    'glab issue update 3 --label ring:approuve',
+    'twg --mode user bitbucket pull-requests merge --pull-request 4 --workspace w --repo r',
+    'twg bb pull-requests merge --pull-request 4',
+    'twg jira workitem update --id PROJ-3 --add-labels ring-approuve',
   ]) assert.ok(raison(c, oui), c);
-  for (const c of ['node "C:/p/ring.mjs" statut', 'node ring.mjs verifier a.json', 'gh issue list --label ring:approuve', 'gh pr view 4', 'npm test']) {
+  for (const c of [
+    'node "C:/p/ring.mjs" statut', 'node ring.mjs verifier a.json', 'node C:/p/scripts/ring.mjs publier .ring/d.json', 'node ring.mjs livrer 4',
+    'gh issue list --label ring:approuve', 'gh pr view 4', 'npm test', 'glab mr view 4', 'glab api projects/:fullpath/merge_requests/4',
+    'twg bb pull-requests mergeability 4', 'twg jira workitem query --jql "labels = ring-approuve"',
+  ]) {
     assert.equal(raison(c, oui), null, c);
   }
   assert.equal(raison('gh pr merge 4', non), null);
@@ -253,8 +276,8 @@ test('statut --json suit un projet de la première décision à la clôture', as
   g.creer('Quel schéma ?', 'ring:decision', { parent: 1, bloque: [base] });
   let [p] = (await enDonnees(g)).projets;
   assert.deepEqual([p.numero, p.titre, p.etape], [1, 'Todo', 'wayfinder']);
-  assert.deepEqual(p.decisions[0], { numero: 2, titre: 'Quelle base ?', url: 'https://github.com/o/r/issues/2', etat: 'ouverte', bloqueurs: [], assignes: ['alice'], commence: true });
-  assert.deepEqual(p.decisions[1].bloqueurs, [{ numero: 2, titre: 'Quelle base ?', url: 'https://github.com/o/r/issues/2', ouvert: true }]);
+  assert.deepEqual(p.decisions[0], { numero: 2, id: '#2', titre: 'Quelle base ?', url: 'https://github.com/o/r/issues/2', etat: 'ouverte', bloqueurs: [], assignes: ['alice'], commence: true });
+  assert.deepEqual(p.decisions[1].bloqueurs, [{ numero: 2, id: '#2', titre: 'Quelle base ?', url: 'https://github.com/o/r/issues/2', ouvert: true }]);
   assert.deepEqual(p.spec, { approbation: 'absente', issue: null });
   assert.deepEqual(p.prochaineAction, { type: 'lancer', commandes: ['/ring:wayfinder 1'], texte: '/ring:wayfinder 1' });
 
@@ -263,7 +286,7 @@ test('statut --json suit un projet de la première décision à la clôture', as
   [p] = (await enDonnees(g, '1')).projets;
   assert.equal(p.decisions[1].etat, 'prise');
   assert.equal(p.decisions[1].bloqueurs[0].ouvert, false);
-  assert.deepEqual(p.spec, { approbation: 'en-attente', issue: { numero: spec, titre: 'Spec', url: `https://github.com/o/r/issues/${spec}` } });
+  assert.deepEqual(p.spec, { approbation: 'en-attente', issue: { numero: spec, id: `#${spec}`, titre: 'Spec', url: `https://github.com/o/r/issues/${spec}` } });
   await executer(['approuver', String(spec)], g.gh);
   [p] = (await enDonnees(g)).projets;
   assert.deepEqual([p.etape, p.spec.approbation], ['maquette', 'valide']);
@@ -456,7 +479,7 @@ test('init accepte un robot, dont GitHub ne donne pas les droits, et refuse un l
   process.chdir(dossier);
   try {
     const g = fauxGitHub({ login: ROBOT, droit: '', labels: [] });
-    assert.match(await executer(['init'], g.gh), /9 label\(s\)/);
+    assert.match(await executer(['init'], g.gh), /11 label\(s\)/);
     await assert.rejects(executer(['init'], fauxGitHub({ droit: 'READ' }).gh), /droit d'écriture/);
   } finally {
     process.chdir(depart);
@@ -472,36 +495,49 @@ test('l\'approbation publiée par un robot ne vaut pas accord', async () => {
   await assert.rejects(executer(['garde', 'maquette', '1'], g.gh), /attend ta validation/);
 });
 
-test('seul le signal de l\'application lève le feu vert, sans ouvrir les verrous', async () => {
+test('l\'épique s\'ouvre sans feu vert, mais les verrous tiennent', async () => {
   const g = await projetApprouve();
   await avecFichier(decoupage(1), (f) => executer(['publier', f], g.gh));
   const [gerer, partager] = ['Gérer', 'Partager'].map((x) => String(numeroDe(g, x)));
-  const garde = (n, env) => executer(['garde', 'epique', n], g.gh, env);
-  const application = { RING_LANCEMENT: 'application' };
-  assert.equal(await garde(gerer, {}), `Étape ouverte : Gérer (#${gerer})`);
-  assert.equal(await garde(gerer, { RING_LANCEMENT: '' }), `Étape ouverte : Gérer (#${gerer})`);
-  assert.match(await garde(gerer, application), /\nLANCEMENT_APPLICATION : /);
-  await assert.rejects(garde(gerer, { RING_LANCEMENT: 'oui' }), /seule la valeur « application »/);
-  await assert.rejects(garde(partager, application), /attend la fusion/);
+  const garde = (n, env = {}) => executer(['garde', 'epique', n], g.gh, env, tmpdir());
+  assert.equal(await garde(gerer), `Étape ouverte : Gérer (#${gerer})\nBRANCHE ring/epique-${gerer}`);
+  assert.equal(await garde(gerer, { RING_LANCEMENT: 'oui' }), `Étape ouverte : Gérer (#${gerer})\nBRANCHE ring/epique-${gerer}`, 'variable sans effet');
+  await assert.rejects(garde(partager), /attend la fusion/);
   g.issues.get(g.spec).corps = 'v2';
-  await assert.rejects(garde(gerer, application), /changé depuis ton accord/);
+  await assert.rejects(garde(gerer), /changé depuis ton accord/);
 });
 
-test('le hook demande toujours l\'accord quand l\'application lance l\'épique', () => {
+test('le hook demande toujours l\'accord pour approuver et fusionner directement', () => {
   const hook = fileURLToPath(new URL('../plugins/ring/scripts/garde-humaine.mjs', import.meta.url));
   const reponse = (command) =>
     spawnSync(process.execPath, [hook], { input: JSON.stringify({ cwd: tmpdir(), tool_input: { command } }), encoding: 'utf8', env: { ...process.env, RING_LANCEMENT: 'application' } }).stdout;
-  for (const c of ['node ring.mjs approuver 3', 'node ring.mjs publier d.json', 'gh issue edit 3 --add-label ring:approuve']) {
+  for (const c of ['node ring.mjs approuver 3', 'gh issue edit 3 --add-label ring:approuve']) {
     assert.equal(JSON.parse(reponse(c)).hookSpecificOutput.permissionDecision, 'ask', c);
   }
-  for (const c of ['node ring.mjs constats 7 c.json', 'node ring.mjs prendre 3']) assert.equal(reponse(c), '', c);
+  for (const c of ['node ring.mjs constats 7 c.json', 'node ring.mjs prendre 3', 'node ring.mjs publier d.json', 'node ring.mjs livrer 7']) assert.equal(reponse(c), '', c);
 });
 
-test('en ligne de commande, une erreur sort sur stderr avec un code non nul', () => {
+/** Un dossier configuré pour une forge, où lancer le script comme en vrai. */
+async function dossierConfigure(config = { version: 1, forge: 'github' }) {
+  const dossier = await mkdtemp(join(tmpdir(), 'ring-'));
+  await mkdir(join(dossier, '.ring'));
+  await writeFile(join(dossier, '.ring', 'config.json'), JSON.stringify(config));
+  return dossier;
+}
+
+test('en ligne de commande, une erreur sort sur stderr avec un code non nul', async () => {
   const script = fileURLToPath(new URL('../plugins/ring/scripts/ring.mjs', import.meta.url));
-  const r = spawnSync(process.execPath, [script, 'constats', 'x'], { encoding: 'utf8' });
-  assert.deepEqual([r.status, r.stdout], [1, '']);
-  assert.match(r.stderr, /Numéro de pull request attendu/);
+  const dossier = await dossierConfigure();
+  try {
+    const r = spawnSync(process.execPath, [script, 'constats', 'x'], { encoding: 'utf8', cwd: dossier });
+    assert.deepEqual([r.status, r.stdout], [1, '']);
+    assert.match(r.stderr, /Numéro de pull request attendu/);
+    const sansConfig = spawnSync(process.execPath, [script, 'statut'], { encoding: 'utf8', cwd: tmpdir() });
+    assert.equal(sansConfig.status, 1);
+    assert.match(sansConfig.stderr, /lance \/ring:setup/);
+  } finally {
+    await rm(dossier, { recursive: true });
+  }
 });
 
 test('en ligne de commande, un état partiel sort sur stdout avec le code 2', async () => {
@@ -518,13 +554,15 @@ test('en ligne de commande, un état partiel sort sur stdout avec le code 2', as
     const vrai = cp.spawn;
     cp.spawn = (_gh, args) => vrai(process.execPath, ['-e', 'process.stdout.write(process.argv[1])', args[1] === 'list' ? ${JSON.stringify(liste)} : '{"body":"","comments":[]}']);
     syncBuiltinESMExports();`;
-  const r = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(prealable)}`, script, 'statut', '--json'], { encoding: 'utf8' });
+  const dossier = await dossierConfigure();
+  const r = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(prealable)}`, script, 'statut', '--json'], { encoding: 'utf8', cwd: dossier });
+  await rm(dossier, { recursive: true });
   assert.equal(r.status, 2, r.stderr);
   assert.equal(JSON.parse(r.stdout).illisibles[0].numero, 2);
   assert.match(r.stderr, /Plusieurs issues/);
 });
 
-test('l\'application reprend un travail non commité seulement si c\'est bien celui de l\'épique', async () => {
+test('un travail non commité est repris seulement si c\'est bien celui de l\'épique', async () => {
   const g = await projetApprouve();
   await avecFichier(decoupage(1), (f) => executer(['publier', f], g.gh));
   const n = numeroDe(g, 'Gérer');
@@ -534,7 +572,7 @@ test('l\'application reprend un travail non commité seulement si c\'est bien ce
     return r.status;
   };
   const ecrire = (texte) => writeFile(join(dossier, 'a.txt'), texte);
-  const garde = (env = { RING_LANCEMENT: 'application' }, cwd = dossier) => executer(['garde', 'epique', String(n)], g.gh, env, cwd);
+  const garde = (cwd = dossier) => executer(['garde', 'epique', String(n)], g.gh, {}, cwd);
   const repris = async () => /\nTRAVAIL_INTERROMPU : /.test(await garde());
   try {
     assert.equal(await repris(), false, 'hors d\'un dépôt Git');
@@ -550,10 +588,9 @@ test('l\'application reprend un travail non commité seulement si c\'est bien ce
     await ecrire('en cours');
     assert.equal(await repris(), true, 'fichier modifié');
     assert.equal(await readFile(join(dossier, 'a.txt'), 'utf8'), 'en cours');
-    assert.equal(await garde({}), `Étape ouverte : Gérer (#${n})`, 'dans un terminal');
     const sousDossier = join(dossier, 'src');
     await mkdir(sousDossier);
-    assert.match(await garde(undefined, sousDossier), /TRAVAIL_INTERROMPU/);
+    assert.match(await garde(sousDossier), /TRAVAIL_INTERROMPU/);
 
     g.issues.get(n).assignes = [];
     assert.equal(await repris(), false, 'épique pas commencée');
@@ -579,7 +616,7 @@ test('l\'application reprend un travail non commité seulement si c\'est bien ce
     await ecrire('résolu');
     git('add', 'a.txt');
     assert.equal(await repris(), false, 'fusion résolue mais pas terminée');
-    assert.match(await garde(undefined, sousDossier), /LANCEMENT_APPLICATION[^\n]*$/);
+    assert.equal(await garde(sousDossier), `Étape ouverte : Gérer (#${n})\nBRANCHE ring/epique-${n}`);
     git('merge', '--abort');
     assert.equal(git('rebase', 'main'), 1);
     assert.equal(await repris(), false, 'rebase en cours');
@@ -595,4 +632,159 @@ test('l\'application reprend un travail non commité seulement si c\'est bien ce
   } finally {
     await rm(dossier, { recursive: true, force: true });
   }
+});
+
+// ---------- Criticité et fusion automatique ----------
+
+const diffDe = (fichiers) =>
+  Object.entries(fichiers)
+    .map(([chemin, lignes]) => `diff --git a/${chemin} b/${chemin}\n--- a/${chemin}\n+++ b/${chemin}\n@@ -1 +1 @@\n${lignes.map((l) => `+${l}`).join('\n')}`)
+    .join('\n');
+const taille = (fichiers, lignes = 10) => ({ changedFiles: Object.keys(fichiers).length, additions: lignes, deletions: 0, files: Object.keys(fichiers).map((path) => ({ path })) });
+const juge = (fichiers, lignes) => criticite(taille(fichiers, lignes), diffDe(fichiers));
+
+test('la criticité suit les seuils de taille', () => {
+  const petits = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`src/f${i}.js`, ['const x = 1;']]));
+  assert.deepEqual(juge(petits, 300), { critique: false, raisons: [], fichiers: 20, lignes: 300 });
+  assert.match(juge(petits, 301).raisons.join(), /301 lignes modifiées \(plus de 300\)/);
+  assert.match(juge({ ...petits, 'src/f20.js': ['x'] }).raisons.join(), /21 fichiers modifiés \(plus de 20\)/);
+});
+
+test('la base de données, la sécurité et les dépendances rendent critique', () => {
+  const cas = [
+    [{ 'db/migrations/001_init.sql': ['select 1;'] }, /Base de données/],
+    [{ 'src/main/resources/db/changelog/v2.yaml': ['x'] }, /Base de données/],
+    [{ 'prisma/schema.prisma': ['model A {}'] }, /Base de données/],
+    [{ 'src/repo.ts': ['await knex.raw("ALTER TABLE taches ADD COLUMN fait boolean")'] }, /Base de données : src\/repo\.ts/],
+    [{ 'src/Tache.java': ['@Entity', 'public class Tache {}'] }, /Base de données/],
+    [{ 'src/auth/login.ts': ['export const a = 1;'] }, /Sécurité : src\/auth\/login\.ts/],
+    [{ 'src/config/SecurityConfig.java': ['class A {}'] }, /Sécurité/],
+    [{ '.gitlab-ci.yml': ['stages: [test]'] }, /Sécurité/],
+    [{ 'bitbucket-pipelines.yml': ['pipelines: {}'] }, /Sécurité/],
+    [{ 'src/guards/authGuard.ts': ['export const g = 1;'] }, /Sécurité/],
+    [{ '.env.example': ['PORT=3000'] }, /Sécurité/],
+    [{ '.github/workflows/ci.yml': ['on: push'] }, /Sécurité/],
+    [{ 'src/api.ts': ['const hash = await bcrypt.hash(motDePasse, 10);'] }, /Sécurité : src\/api\.ts/],
+    [{ 'src/vue.tsx': ['<div dangerouslySetInnerHTML={{ __html: x }} />'] }, /Sécurité/],
+    [{ 'src/Ctrl.java': ['@PreAuthorize("hasRole(ADMIN)")'] }, /Sécurité/],
+    [{ 'package.json': ['"left-pad": "1.0.0"'] }, /Dépendances/],
+    [{ 'pom.xml': ['<dependency/>'] }, /Dépendances/],
+  ];
+  for (const [fichiers, motif] of cas) {
+    const r = juge(fichiers);
+    assert.ok(r.critique, Object.keys(fichiers)[0]);
+    assert.match(r.raisons.join('\n'), motif, Object.keys(fichiers)[0]);
+  }
+});
+
+test('un changement ordinaire, ou une doc qui parle de mot de passe, reste fusionnable', () => {
+  for (const fichiers of [
+    { 'src/taches/Liste.tsx': ['export function Liste() { return null; }'], 'src/taches/Liste.test.tsx': ['it("affiche", () => {});'] },
+    { 'README.md': ['Le mot de passe (password) se change dans le profil.'] },
+    { 'src/author/Profil.tsx': ['const auteur = 1;'] },
+    { 'src/styles/tokens.css': [':root { --accent: #333; }'] },
+  ]) assert.equal(juge(fichiers).critique, false, Object.keys(fichiers)[0]);
+});
+
+test('un diff illisible rend critique', () => {
+  assert.match(criticite(taille({ 'src/a.js': [] }), null).raisons.join(), /diff illisible/);
+});
+
+test('les vérifications GitHub sont classées', () => {
+  assert.deepEqual(
+    etatVerifications([
+      { __typename: 'CheckRun', name: 'tests', status: 'COMPLETED', conclusion: 'SUCCESS' },
+      { __typename: 'CheckRun', name: 'lint', status: 'COMPLETED', conclusion: 'FAILURE' },
+      { __typename: 'CheckRun', name: 'e2e', status: 'IN_PROGRESS', conclusion: '' },
+      { __typename: 'StatusContext', context: 'deploy', state: 'PENDING' },
+      { __typename: 'StatusContext', context: 'sonar', state: 'ERROR' },
+      { __typename: 'CheckRun', name: 'docs', status: 'COMPLETED', conclusion: 'SKIPPED' },
+    ]),
+    { echecs: ['lint', 'sonar'], enCours: ['e2e', 'deploy'] },
+  );
+  assert.deepEqual(etatVerifications(null), { echecs: [], enCours: [] });
+});
+
+/** Une pull request d'épique relue, au vert et petite : fusionnable. */
+function prEpique(autres = {}, options) {
+  const g = fauxGitHub(options);
+  const fichiers = autres.fichiers ?? { 'src/taches.js': ['export const t = [];'] };
+  const constats = autres.constats ?? [];
+  g.prs.set(7, {
+    number: 7,
+    url: 'https://github.com/o/r/pull/7',
+    state: 'OPEN',
+    isDraft: false,
+    headRefName: 'ring/epique-4',
+    headRefOid: 'abc123',
+    body: `Closes #4\n\n${blocConstats(verifierConstats({ constats }), autres.commitConstats ?? 'abc123')}`,
+    ...taille(fichiers, autres.lignes),
+    mergeable: 'MERGEABLE',
+    statusCheckRollup: [{ __typename: 'CheckRun', name: 'tests', status: 'COMPLETED', conclusion: 'SUCCESS' }],
+    labels: [],
+    diff: diffDe(fichiers),
+    ...autres.pr,
+  });
+  return g;
+}
+const livrer = (g) => executer(['livrer', '7'], g.gh);
+
+test('une pull request petite, relue et au vert est fusionnée', async () => {
+  const g = prEpique();
+  assert.match(await livrer(g), /^FUSIONNEE https:\/\/github\.com\/o\/r\/pull\/7\n1 fichier\(s\), 10 ligne\(s\)\./);
+  const pr = g.prs.get(7);
+  assert.deepEqual(pr.fusion, ['--squash', '--match-head-commit', 'abc123']);
+  assert.deepEqual(pr.labels, [{ name: 'ring:fusion-auto' }]);
+  assert.match(pr.commentaires[0], /fusion automatique/);
+  const sansSquash = prEpique({}, { fusions: { squashMergeAllowed: false, mergeCommitAllowed: true } });
+  await livrer(sansSquash);
+  assert.equal(sansSquash.prs.get(7).fusion[0], '--merge');
+});
+
+test('une pull request critique attend l\'humain, et le reste', async () => {
+  const g = prEpique({ fichiers: { 'db/migrations/002.sql': ['ALTER TABLE t ADD c int;'] }, lignes: 400 });
+  const reponse = await livrer(g);
+  assert.match(reponse, /^FUSION_HUMAINE https:\/\/github\.com\/o\/r\/pull\/7\n- 400 lignes[\s\S]*- Base de données : db\/migrations\/002\.sql/);
+  const pr = g.prs.get(7);
+  assert.equal(pr.fusion, undefined);
+  assert.deepEqual(pr.labels, [{ name: 'ring:critique' }]);
+  assert.equal(pr.commentaires.length, 1);
+  assert.match(pr.commentaires[0], /sa fusion revient à un humain/);
+  await livrer(g);
+  assert.equal(pr.commentaires.length, 1, 'pas de second commentaire');
+  // Le label suffit : l'humain peut exiger de fusionner lui-même.
+  const marquee = prEpique({ pr: { labels: [{ name: 'ring:critique' }] } });
+  assert.match(await livrer(marquee), /^FUSION_HUMAINE[\s\S]*marquée ring:critique/);
+  assert.equal(marquee.prs.get(7).fusion, undefined);
+});
+
+test('rien n\'est fusionné tant qu\'il reste à corriger ou à attendre', async () => {
+  const cas = [
+    [{ pr: { body: 'Closes #4' } }, /^A_CORRIGER[\s\S]*ne sont pas publiés/],
+    [{ commitConstats: 'vieux' }, /^A_CORRIGER[\s\S]*ne couvrent pas le dernier commit/],
+    [{ constats: [constat({ gravite: 'important' })] }, /^A_CORRIGER[\s\S]*1 constat\(s\) bloquant\(s\) ou important\(s\)/],
+    [{ pr: { mergeable: 'CONFLICTING' } }, /^A_CORRIGER[\s\S]*conflit/],
+    [{ pr: { isDraft: true } }, /^A_CORRIGER[\s\S]*brouillon/],
+    [{ pr: { statusCheckRollup: [{ __typename: 'CheckRun', name: 'tests', status: 'COMPLETED', conclusion: 'FAILURE' }] } }, /^A_CORRIGER[\s\S]*échec : tests/],
+    [{ pr: { statusCheckRollup: [{ __typename: 'CheckRun', name: 'tests', status: 'QUEUED' }] } }, /^ATTENTE[\s\S]*en cours : tests/],
+    [{ pr: { mergeable: 'UNKNOWN' } }, /^ATTENTE[\s\S]*calcule encore/],
+    [{ pr: { diff: null } }, /^FUSION_HUMAINE[\s\S]*diff illisible/],
+  ];
+  for (const [autres, motif] of cas) {
+    const g = prEpique(autres);
+    assert.match(await livrer(g), motif);
+    assert.equal(g.prs.get(7).fusion, undefined, String(motif));
+  }
+  // Un constat mineur encore ouvert ne bloque pas.
+  assert.match(await livrer(prEpique({ constats: [constat()] })), /^FUSIONNEE/);
+});
+
+test('livrer refuse ce qui n\'est pas une pull request d\'épique ouverte, et signale un refus de GitHub', async () => {
+  await assert.rejects(livrer(prEpique({ pr: { headRefName: 'feature/x' } })), /ne vient pas d'une branche d'épique Ring/);
+  await assert.rejects(livrer(prEpique({ pr: { state: 'CLOSED' } })), /plus ouverte/);
+  assert.match(await livrer(prEpique({ pr: { state: 'MERGED' } })), /^FUSIONNEE[\s\S]*Déjà fusionnée/, 'fusionnée par un humain');
+  await assert.rejects(livrer(prEpique({}, { fusions: {} })), /Aucune méthode de fusion/);
+  const protegee = prEpique({ pr: { refus: 'review required' } });
+  await assert.rejects(livrer(protegee), /fusion automatique a échoué[\s\S]*review required[\s\S]*attend un humain/);
+  assert.deepEqual(protegee.prs.get(7).labels, [], 'aucun label de fusion après un refus');
 });
