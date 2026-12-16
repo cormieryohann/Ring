@@ -14,7 +14,7 @@ Lis les tickets, la spec et le diff complet depuis la branche par défaut, puis 
 1. **Conformité** : critère non rempli, règle de la spec oubliée, écart avec la maquette, ajout hors périmètre.
 2. **Défauts** : erreurs de logique, cas limites, erreurs avalées, accès concurrents.
 3. **Sécurité** : droits non vérifiés côté serveur, entrées non contrôlées, secrets, données personnelles exposées.
-4. **Tests** : critère sans test, test qui passerait même si le code était faux.
+4. **Tests** : règle métier ou cas d'erreur sans test, test qui passerait même si le code était faux. Les tests sont voulus minimalistes : ne demande pas de test pour l'affichage, ni pour la couverture.
 5. **Restes** : données fictives, code mort, contournements temporaires.
 6. **Hypothèses** : choix que la spec ne tranchait pas ; signale ceux qui sortent de son périmètre.
 
