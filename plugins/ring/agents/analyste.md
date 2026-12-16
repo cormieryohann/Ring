@@ -26,7 +26,7 @@ Rends un plan qu'un autre agent suivra sans contexte :
 
 1. **Fichiers** : à créer et à modifier, avec ce qui change dans chacun.
 2. **Étapes** : dans l'ordre, chacune vérifiable.
-3. **Tests**, que le `ring:testeur` écrira après le code : le strict minimum, en général un à trois tests. Pour chacun, le comportement visible vérifié et les critères qu'il prouve. Garde les règles métier, les cas d'erreur qui comptent et ce qui pourrait casser l'existant ; écarte l'affichage pur et ce que le typage garantit. Si le ticket ne mérite aucun test, écris « Aucun » et pourquoi.
+3. **Tests**, que le `ring:testeur` écrira après le code : le strict minimum, en général un à trois tests. Pour chacun, le comportement visible vérifié et les critères qu'il prouve. Applique la règle des 80/20 : garde le parcours nominal, les règles métier, les erreurs que l'utilisateur provoque lui-même et ce qui pourrait casser l'existant ; écarte l'affichage pur, ce que le typage garantit, les pannes d'infrastructure ou de services externes (S3, base, réseau, API tierce), les cas très rares (concurrence, quotas, gros volumes) et tout test plus long à mettre en place que le code qu'il vérifie, sauf si la spec en fait une règle explicite. Si le ticket ne mérite aucun test, écris « Aucun » et pourquoi.
 4. **Pièges** : ce qu'il ne faut pas casser, les conventions du dépôt à suivre.
 5. **Hypothèses** : ce que la spec ne tranche pas, avec le choix le plus prudent qui reste dans son périmètre.
 
