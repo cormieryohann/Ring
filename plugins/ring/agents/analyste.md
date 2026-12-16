@@ -26,7 +26,7 @@ Rends un plan qu'un autre agent suivra sans contexte :
 
 1. **Fichiers** : à créer et à modifier, avec ce qui change dans chacun.
 2. **Étapes** : dans l'ordre, chacune vérifiable.
-3. **Tests**, que le `ring:testeur` écrira après le code : pour chaque critère d'acceptation, le test qui le prouve et le cas d'erreur à couvrir.
+3. **Tests**, que le `ring:testeur` écrira après le code : le strict minimum, en général un à trois tests. Pour chacun, le comportement visible vérifié et les critères qu'il prouve. Garde les règles métier, les cas d'erreur qui comptent et ce qui pourrait casser l'existant ; écarte l'affichage pur et ce que le typage garantit. Si le ticket ne mérite aucun test, écris « Aucun » et pourquoi.
 4. **Pièges** : ce qu'il ne faut pas casser, les conventions du dépôt à suivre.
 5. **Hypothèses** : ce que la spec ne tranche pas, avec le choix le plus prudent qui reste dans son périmètre.
 
