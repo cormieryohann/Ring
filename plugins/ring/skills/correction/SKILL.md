@@ -27,6 +27,10 @@ L'humain a lancé la correction : ne demande ni feu vert, ni accord sur la pull 
 - s'il faut un secret, un service payant ou une action irréversible hors du dépôt ;
 - si un problème résiste à deux corrections.
 
+## Mesure
+
+Au début de chaque phase, lance `RING phase <issue> <phase>`, indiquée entre parenthèses dans les titres ci-dessous, y compris à chaque renvoi au `ring:realisateur` (`code`) et au contrôle qui suit. Regroupe cette commande avec la suivante, séparées par `;`. `RING livrer` publie le bilan sur l'issue. Si la mesure échoue, continue sans elle.
+
 ## 1. Cadrer
 
 1. Selon la demande :
@@ -46,31 +50,32 @@ L'humain a lancé la correction : ne demande ni feu vert, ni accord sur la pull 
    ```
 
    Nouvelle : `RING creer correction "<titre>" --corps <fichier>`. Déjà existante : ne remplace pas son texte, ajoute la cause et le résultat attendu avec `RING commenter`.
-5. Lance `RING prendre <issue>`, puis `RING garde correction <issue>`, qui donne la ligne `BRANCHE`.
+5. Si c'est un défaut introduit par un ticket Ring retrouvé au point 3, rattache-le à son épique avec `RING origine <issue> <épique>`. Dans le doute, ou pour un simple ajustement, ne le fais pas : ce lien sert à compter les bugs que chaque épique a laissés passer.
+6. Lance `RING prendre <issue>`, puis `RING garde correction <issue>`, qui donne la ligne `BRANCHE`.
    - Avec une ligne `TRAVAIL_INTERROMPU`, reprends ce travail : examine `git status`, `git diff HEAD` et les fichiers non suivis, ne jette et n'écrase rien (ni `reset --hard`, ni `clean`, ni `checkout` ou `restore` sur ces fichiers, ni `stash`), et ne le suppose pas correct.
    - Sinon le dépôt doit être propre. Crée la branche depuis la branche par défaut à jour, ou reprends-la si elle existe, en regardant d'abord ses commits et sa pull request.
 
-## 2. Prouver
+## 2. Prouver (`tests`)
 
 Écris **un seul test**, qui échoue à cause du problème, en suivant les conventions de test du dépôt. Lance-le et vérifie qu'il échoue pour la bonne raison. Commite-le avec un message qui cite l'issue sous la forme `(#N)`, sans `Closes`.
 
 N'écris pas de test pour de l'affichage pur ou un texte, s'il n'y a aucun outillage de test, ou si sa mise en place est plus longue que la correction. Dis-le alors dans la pull request.
 
-## 3. Corriger
+## 3. Corriger (`code`)
 
 Confie la correction à un `ring:realisateur` : numéro de l'issue, branche, cause trouvée et fichiers en jeu, et la commande qui lance le test s'il y en a un. Il corrige le code sans toucher au test.
 
-## 4. Contrôler
+## 4. Contrôler (`controle`)
 
 Lis le diff, puis lance toi-même toute la suite, une fois. Le compte rendu de l'agent n'est pas une preuve. S'il reste un problème, renvoie le constat précis à un `ring:realisateur`. Après deux corrections infructueuses, arrête-toi et expose le blocage. Quand tout est bon, pousse la branche.
 
-## 5. Relire
+## 5. Relire (`relecture`)
 
 Confie le diff complet à un `ring:relecteur` : numéro de l'issue, branche, et le fait qu'il s'agit d'une correction sans spec ni ticket. Vérifie ses constats, et fais corriger les vrais problèmes en **un seul tour** : le code par un `ring:realisateur`, le test par toi. Relance alors la suite, pousse, et fais relire ce qui a changé.
 
 Écris les constats dans `.ring/constats-correction-<issue>.json`, au format de l'étape « Livrer » de `${CLAUDE_PLUGIN_ROOT}/skills/epique/SKILL.md`. Garde les constats corrigés et ceux qui restent ouverts ; la liste est vide si la relecture n'a rien trouvé.
 
-## 6. Livrer
+## 6. Livrer (`livraison`)
 
 1. Écris la description dans `.ring/pr-correction-<issue>.md` :
 

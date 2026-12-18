@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Ring : partie déterministe de la factory (état, portes, publication, fusion).
 // Tout l'état vit dans l'outil de suivi de l'équipe (GitHub, GitLab ou Jira) ;
-// ce script ne garde en local que la configuration du dépôt, dans .ring/config.json.
+// ce script ne garde en local que la configuration du dépôt, dans .ring/config.json, et le journal des phases en cours.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
@@ -10,6 +10,7 @@ import { resolve as chemin } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ErreurRing } from './forges/commun.mjs';
 import { commandeDepot, messageEspace } from './espace.mjs';
+import { PHASES, aPublier, bilan, derniereMarque, lireBilan, lireJournal, noter, rapportMesure, texteBilan } from './mesure.mjs';
 import { TYPES_JIRA } from './forges/atlassian.mjs';
 import { forgeGithub } from './forges/github.mjs';
 import { FORGES, SANS_CONFIG, creerForge, detecterForge, dossierRing, ecrireConfig, lireConfig } from './forges/index.mjs';
@@ -664,12 +665,14 @@ export const commandes = {
     const n = forge.lireId(numero, 'Numéro');
     if (etape === 'epique') {
       const epique = exigerEpique(donnees, n);
+      await noterReprise(cwd, n);
       const lignes = [`Étape ouverte : ${ref(epique)}`, `BRANCHE ${brancheEpique(n)}`];
       if (travailInterrompu(epique, cwd)) lignes.push('TRAVAIL_INTERROMPU : les modifications non commitées viennent de cette épique. Garde-les, examine-les et continue sans demander.');
       return lignes.join('\n');
     }
     if (etape === 'correction') {
       const correction = exigerCorrection(donnees, n);
+      await noterReprise(cwd, n);
       const branche = brancheCorrection(n);
       const lignes = [`Étape ouverte : ${ref(correction)}`, `BRANCHE ${branche}`];
       if (travailInterrompu(correction, cwd, branche)) lignes.push('TRAVAIL_INTERROMPU : les modifications non commitées viennent de cette correction. Garde-les, examine-les et continue sans demander.');
@@ -852,6 +855,57 @@ export const commandes = {
     return `TICKET ${idTexte(s.prochain.number)} ${commencee(s.prochain) ? 'REPRISE' : 'NOUVEAU'} ${s.faits}/${s.total}\n${s.prochain.title}\n${s.prochain.url}`;
   },
 
+  // ---------- Mesure ----------
+
+  /** Note le début d'une phase ; la précédente s'arrête là. Le bilan est publié par `livrer`. */
+  async phase(forge, args, _env, cwd) {
+    const { positionnels: [numero, phase], options } = lireOptions(args, ['ticket']);
+    const n = forge.lireId(numero, "Numéro d'épique ou de correction");
+    if (!PHASES.includes(phase)) throw new ErreurRing(`Phase attendue parmi : ${PHASES.join(', ')}.`);
+    const ticket = options.ticket ? idTexte(forge.lireId(options.ticket, 'Numéro de ticket')) : undefined;
+    await noter(cwd, idTexte(n), { type: 'phase', phase, ticket });
+    return `Phase ${phase} commencée.`;
+  },
+
+  /** Rattache une correction à l'épique qui a introduit le défaut. */
+  async origine(forge, [numero, numeroEpique]) {
+    const donnees = await charger(forge);
+    const correction = exigerCorrection(donnees, forge.lireId(numero, 'Numéro de correction'));
+    const n = forge.lireId(numeroEpique, "Numéro d'épique");
+    if (!donnees.epiques.some((e) => e.number === n)) throw new ErreurRing(`${affiche(n)} n'est pas une épique Ring (label ring:epique).`);
+    await forge.commenter(correction.number, `Défaut introduit par l'épique ${affiche(n)}.\n\n${forge.marqueCachee(`ring:origine epique=${idTexte(n)}`)}\n`);
+    return `${ref(correction)} est rattachée à l'épique ${affiche(n)}.`;
+  },
+
+  async mesure(forge, args) {
+    const json = args.includes('--json');
+    const [numero] = args.filter((a) => a !== '--json');
+    const donnees = await charger(forge);
+    const projet = numero ? trouverProjet(donnees, forge.lireId(numero, 'Numéro de projet')) : null;
+    const commencees = donnees.epiques.filter((e) => (commencee(e) || !ouverte(e)) && (!projet || e.parent?.number === projet.number));
+    const epiques = commencees.slice(-MESURE_MAX.epiques);
+    const retenues = donnees.corrections.slice(-MESURE_MAX.corrections);
+    const commentaires = new Map();
+    for (let i = 0, toutes = [...epiques, ...retenues]; i < toutes.length; i += 8) {
+      await Promise.all(toutes.slice(i, i + 8).map(async (x) => commentaires.set(x.number, await forge.commentaires(x.number))));
+    }
+    const lien = (i) => ({ numero: i.number, id: affiche(i.number), titre: i.title, url: i.url, terminee: !ouverte(i), mesure: lireBilan(commentaires.get(i.number)) });
+    let corrections = retenues.map((c) => {
+      const origine = derniereMarque(commentaires.get(c.number), /ring:origine epique=([A-Za-z0-9_-]+)/);
+      return { ...lien(c), origine: donnees.epiques.find((e) => idTexte(e.number) === origine)?.number ?? null };
+    });
+    if (projet) corrections = corrections.filter((c) => epiques.some((e) => e.number === c.origine));
+    const bugs = (e) => corrections.filter((c) => c.origine === e.number).map((c) => c.id);
+    const lignes = epiques.map((e) => ({ ...lien(e), bugs: bugs(e) }));
+    if (json) return JSON.stringify({ version: 1, epiques: lignes, corrections: corrections.map((c) => ({ ...c, origine: c.origine && affiche(c.origine) })) }, null, 2);
+    const texte = rapportMesure(lignes.map((e) => ({ ...e, nom: `${e.titre} (${e.id})` })), corrections);
+    const coupe = [
+      commencees.length > epiques.length && `les ${epiques.length} dernières épiques sur ${commencees.length}`,
+      donnees.corrections.length > retenues.length && `les ${retenues.length} dernières corrections sur ${donnees.corrections.length}`,
+    ].filter(Boolean);
+    return coupe.length ? `${texte}\nLu seulement : ${coupe.join(' ; ')}.` : texte;
+  },
+
   // ---------- Pull requests ----------
 
   /** Crée la pull request de la branche, ou remplace la description de celle qui existe. */
@@ -882,14 +936,14 @@ export const commandes = {
    * Fusionne la pull request d'une épique ou d'une correction si elle n'est pas critique et que tout est au vert.
    * Première ligne de la réponse : A_CORRIGER, ATTENTE, FUSION_HUMAINE ou FUSIONNEE.
    */
-  async livrer(forge, [numero]) {
+  async livrer(forge, [numero], _env, cwd) {
     const n = forge.lireId(numero, 'Numéro de pull request');
     const pr = await forge.voirPR(n);
     const [, genre, id] = BRANCHE_RING.exec(pr.branche) ?? [];
     if (!id) throw new ErreurRing(`${pr.url} ne vient pas d'une branche Ring (ring/epique-<numéro> ou ring/correction-<numéro>).`);
     const seuils = genre === 'correction' ? SEUILS_CORRECTION : SEUILS;
     // Fusionnée par un humain : il reste à clore les issues, là où la forge ne le fait pas seule.
-    if (pr.fusionnee) return [`FUSIONNEE ${pr.url}`, 'Déjà fusionnée.', ...(await cloturer(forge, id))].join('\n');
+    if (pr.fusionnee) return [`FUSIONNEE ${pr.url}`, 'Déjà fusionnée.', ...(await cloturer(forge, id)), ...(await publierBilan(forge, cwd, { id, genre, pr, fusion: 'humaine' }))].join('\n');
     if (!pr.ouverte) throw new ErreurRing(`Cette pull request n'est plus ouverte : ${pr.url}`);
 
     const aCorriger = [];
@@ -930,7 +984,7 @@ export const commandes = {
         ].join('\n');
         await forge.commenterPR(n, `${texte}\n`);
       }
-      return `FUSION_HUMAINE ${pr.url}\n- ${raisons.join('\n- ')}`;
+      return [`FUSION_HUMAINE ${pr.url}`, ...raisons.map((r) => `- ${r}`), ...(await publierBilan(forge, cwd, { id, genre, pr, fusion: 'humaine' }))].join('\n');
     }
 
     try {
@@ -940,7 +994,7 @@ export const commandes = {
     }
     await forge.marquerPR(n, 'ring:fusion-auto', LABELS['ring:fusion-auto']);
     await forge.commenterPR(n, `Ring : fusion automatique. ${taille} ; ni base de données, ni sécurité, ni dépendances ; relecture sans constat grave ouvert ; vérifications au vert.\n`);
-    return [`FUSIONNEE ${pr.url}`, `${taille}.`, ...(await cloturer(forge, id))].join('\n');
+    return [`FUSIONNEE ${pr.url}`, `${taille}.`, ...(await cloturer(forge, id)), ...(await publierBilan(forge, cwd, { id, genre, pr, fusion: 'auto' }))].join('\n');
   },
 };
 
@@ -956,6 +1010,33 @@ async function cloturer(forge, id) {
     return aFermer.length ? [`Clos : ${aFermer.map(ref).join(', ')}.`] : [];
   } catch (e) {
     return [`ATTENTION : fusionnée, mais la clôture des issues a échoué : ${e.message}`];
+  }
+}
+
+/** Combien d'issues `mesure` relit au plus : une requête par issue. */
+const MESURE_MAX = { epiques: 20, corrections: 50 };
+
+/** Une nouvelle session commence : le temps passé depuis la dernière phase n'est pas du travail. Sans journal, rien à noter. */
+async function noterReprise(cwd, n) {
+  try {
+    if ((await lireJournal(cwd, idTexte(n))).length) await noter(cwd, idTexte(n), { type: 'reprise' });
+  } catch {
+    // La mesure ne bloque jamais le travail.
+  }
+}
+
+/** Publie la mesure sur l'issue quand du travail a été noté depuis le dernier bilan. N'échoue jamais : la livraison est déjà faite. */
+async function publierBilan(forge, cwd, { id, genre, pr, fusion }) {
+  try {
+    const journal = await lireJournal(cwd, id);
+    if (!aPublier(journal)) return [];
+    await noter(cwd, id, { type: 'fin' });
+    const m = bilan(await lireJournal(cwd, id), { genre, fusion, constats: constatsPublies(pr.corps)?.constats ?? null, fichiers: pr.nbFichiers, lignes: pr.ajouts + pr.suppressions });
+    await forge.commenter(forge.lireId(id, "Numéro d'issue"), texteBilan(m, forge.marqueCachee));
+    await noter(cwd, id, { type: 'publie' });
+    return ['Mesure publiée sur l\'issue.'];
+  } catch (e) {
+    return [`ATTENTION : la mesure n'a pas pu être publiée : ${e.message}`];
   }
 }
 
@@ -993,6 +1074,9 @@ const AIDE = `Usage : ring.mjs [-C <dépôt>] <commande>
   publier <fichier.json>    crée les épiques et les tickets
   suivant <épique>          prochain ticket à réaliser
   prendre <issue>           marque une décision, une épique, un ticket ou une correction comme commencé
+  phase <issue> <phase> [--ticket N]       note le début d'une phase (analyse, code, tests, controle, relecture, livraison)
+  origine <correction> <épique>            rattache un défaut à l'épique qui l'a introduit
+  mesure [projet] [--json]  compare les épiques : temps, part des tests, allers-retours, bugs après fusion
   pr <branche> --titre T --corps <fichier> crée ou met à jour la pull request d'une épique ou d'une correction
   constats <pr> <f.json>    publie les constats de la relecture sur la pull request
   livrer <pr>               fusionne la pull request d'une épique ou d'une correction si elle n'est pas critique`;

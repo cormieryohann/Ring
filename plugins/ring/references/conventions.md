@@ -86,6 +86,7 @@ Passe toujours par `ring.mjs` : il parle à la bonne forge, et il tient les lien
 | Clore | `ring.mjs fermer <issue> [--commentaire <fichier>]` |
 | Marquer un ticket ou une correction réalisé | `ring.mjs etiqueter <issue> ring:a-relire` |
 | Faire d'une issue existante une correction | `ring.mjs adopter <issue>` |
+| Rattacher un défaut à l'épique qui l'a introduit | `ring.mjs origine <correction> <épique>` |
 
 - `<type>` vaut `projet`, `decision`, `spec`, `maquette`, `epique`, `ticket` ou `correction`. Seuls un projet et une correction n'ont pas de parent.
 - `creer` répond `CREE <issue>` : c'est l'identifiant à reprendre dans les commandes suivantes.

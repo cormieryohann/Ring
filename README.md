@@ -109,6 +109,12 @@ Une pull request est **critique**, et sa fusion te revient, si elle modifie plus
 
 Aucune spec n'encadre ce changement : la fusion automatique est donc plus stricte. Au-delà de **5 fichiers ou 100 lignes**, ou si la base de données, la sécurité ou les dépendances sont touchées, c'est toi qui fusionnes. Si la demande suppose un choix de produit ou contredit une spec approuvée, Ring s'arrête et te renvoie vers `/ring:wayfinder`.
 
+## La mesure
+
+`/ring:mesure` compare les épiques livrées : temps de travail par phase, part des tests, allers-retours de correction, constats graves de la relecture et bugs trouvés après la fusion. Ring note les phases pendant la réalisation et publie un bilan sur chaque épique à la livraison. Un bug corrigé avec `/ring:correction` est rattaché à l'épique qui l'a introduit.
+
+De quoi savoir si un changement de consignes fait gagner du temps sans laisser passer plus de bugs. Les épiques livrées avant la version 0.8.0 n'ont pas de mesure, et il en faut au moins cinq avant de conclure.
+
 ## Ce qui te revient
 
 - **Les étapes sont verrouillées.** La maquette attend une spec approuvée, les tickets attendent une maquette approuvée, et une épique attend la fusion de celles dont elle dépend.
@@ -125,6 +131,7 @@ Une application peut lancer le plugin et lire son état. Les formats sont décri
 
 - **État des projets** : `ring.mjs statut --json`, ou `ring.mjs statut <projet> --json`.
 - **Constats de la relecture** : ils sont dans la description de chaque pull request, lisibles et en JSON. Une relecture sans constat est écrite en toutes lettres.
+- **Mesure** : `ring.mjs mesure --json`.
 - **Configuration** : `ring.mjs setup <forge> [options]` écrit `.ring/config.json` sans passer par Claude.
 - **Plusieurs dépôts** : `ring.mjs depot trouver <référence>` désigne un dépôt d'un dossier parent, `depot cloner` et `depot creer` le complètent. `ring.mjs -C <dépôt> <commande>` lance n'importe quelle commande dans ce dépôt.
 - **Robot** : sous l'identité d'un robot (application GitHub, robot GitLab, compte d'application Atlassian), le travail commencé porte le label `ring:commence` au lieu d'une assignation.
@@ -142,6 +149,7 @@ claude --plugin-dir ./plugins/ring
 - `plugins/ring/skills` : les consignes de chaque étape
 - `plugins/ring/agents` : l'analyste, le réalisateur, le testeur, le relecteur et le livreur
 - `plugins/ring/scripts/ring.mjs` : état, verrous, publication et règle de criticité, sans IA
+- `plugins/ring/scripts/mesure.mjs` : le journal des phases, le bilan et la comparaison des épiques
 - `plugins/ring/scripts/forges` : un adaptateur par forge (GitHub avec `gh`, GitLab avec `glab`, Atlassian avec `twg`)
 - `plugins/ring/scripts/espace.mjs` : le choix, le clonage et la création d'un dépôt dans un dossier parent
 - `plugins/ring/references` : les conventions et les formats de données

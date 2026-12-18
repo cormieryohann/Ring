@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { raison } from '../plugins/ring/scripts/garde-humaine.mjs';
+import { calculer } from '../plugins/ring/scripts/mesure.mjs';
 import { LABELS, blocConstats, criticite, empreinte, etatVerifications, executer, ordonner, poserConstats, verifierConstats, verifierDecoupage } from '../plugins/ring/scripts/ring.mjs';
 
 /** Faux GitHub en mémoire, avec la même forme de JSON que gh. */
@@ -827,4 +828,42 @@ test('adopter reprend une issue ordinaire, jamais une issue d\'un autre circuit'
   await executer(['adopter', '1'], g.gh);
   assert.match(await executer(['garde', 'correction', '1'], g.gh), /BRANCHE ring\/correction-1/);
   await assert.rejects(executer(['adopter', '2'], g.gh), /type « ticket »/);
+});
+
+// ---------- Mesure ----------
+
+test('la durée des phases, les allers-retours et les interruptions se lisent dans le journal', () => {
+  const journal = (...etapes) => etapes.map(([minute, type, phase, ticket]) => ({ t: new Date(minute * 60_000).toISOString(), type, phase, ticket }));
+  const r = calculer(
+    journal(
+      [0, 'phase', 'analyse'], [5, 'phase', 'code', '5'], [25, 'phase', 'tests', '5'], [30, 'phase', 'controle', '5'],
+      [32, 'phase', 'code', '5'], [40, 'phase', 'controle', '5'], // un aller-retour
+      [42, 'phase', 'code', '6'], // ticket suivant : pas un aller-retour
+      [50, 'reprise'], [900, 'phase', 'relecture'], [910, 'phase', 'code'], // second aller-retour, après une interruption
+      [915, 'phase', 'livraison'], [2000, 'fin'], // plus de 4 heures : une attente, pas du travail
+    ),
+  );
+  assert.deepEqual(r, { analyse: 300, code: 33 * 60, tests: 300, controle: 240, relecture: 600, livraison: 0, renvois: 2, interruptions: 2 });
+});
+
+test('livrer publie la mesure une seule fois, et mesure la compare aux bugs trouvés ensuite', async () => {
+  const dossier = await mkdtemp(join(tmpdir(), 'ring-'));
+  try {
+    const g = prEpique({ pr: { headRefName: 'ring/epique-2' }, constats: [constat({ gravite: 'important', etat: 'corrige' })] });
+    const ring = (...args) => executer(args, g.gh, {}, dossier);
+    g.creer('Todo', 'ring:projet');
+    g.creer('Gérer', 'ring:epique', { parent: 1, assignes: ['alice'] });
+    g.creer('Total faux', 'ring:correction');
+    assert.match(await ring('mesure'), /Gérer \(#2\) : pas de mesure, pas encore livrée/);
+    await ring('phase', '2', 'code', '--ticket', '9');
+    assert.match(await ring('livrer', '7'), /^FUSIONNEE[\s\S]*Mesure publiée/);
+    assert.doesNotMatch(await ring('livrer', '7'), /Mesure publiée/);
+    assert.equal(g.issues.get(2).commentaires.length, 1);
+    await ring('origine', '3', '2');
+    const { epiques: [e], corrections: [c] } = JSON.parse(await ring('mesure', '--json'));
+    assert.deepEqual([e.bugs, e.mesure.important, e.mesure.fusion, e.mesure.lignes, c.origine], [['#3'], 1, 'auto', 10, '#2']);
+    assert.match(await ring('mesure', '1'), /Gérer \(#2\), Ring [\d.]+ : .*1 constat\(s\) grave\(s\), fusion automatique, 1 bug\(s\) après fusion \(#3\)[\s\S]*Trop peu/);
+  } finally {
+    await rm(dossier, { recursive: true });
+  }
 });

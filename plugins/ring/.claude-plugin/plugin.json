@@ -1,7 +1,7 @@
 {
   "name": "ring",
   "displayName": "Ring",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Factory logicielle guidée par l'humain : wayfinder, maquette, tickets, réalisation par épique, et circuit court pour les corrections",
   "author": { "name": "cormieryohann" },
   "repository": "https://github.com/cormieryohann/Ring",

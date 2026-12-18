@@ -111,6 +111,46 @@ Comment l'interpréter :
 - Bloc absent ou JSON illisible : le résultat de la relecture est **inconnu**. Ce n'est pas « aucun constat ».
 - `commit` différent du dernier commit de la pull request : du code a été ajouté depuis, les constats ne le couvrent pas.
 
+## Mesure
+
+`ring.mjs phase <issue> <phase> [--ticket <ticket>]` note le début d'une phase (`analyse`, `code`, `tests`, `controle`, `relecture`, `livraison`) dans `.ring/mesure-<issue>.jsonl`, un journal local jamais versionné. Une phase dure jusqu'à l'événement suivant. Quand `ring.mjs livrer` répond `FUSION_HUMAINE` ou `FUSIONNEE`, il publie le bilan en commentaire de l'épique ou de la correction : l'attente d'un humain n'est donc pas comptée.
+
+Ne sont pas comptés non plus, et sont signalés comme interruptions : le temps entre deux sessions (un nouveau `ring.mjs garde`) et tout intervalle de plus de 4 heures. L'attente des vérifications de la forge compte dans `livraison`.
+
+```text
+node ring.mjs mesure [projet] --json
+```
+
+```json
+{
+  "version": 1,
+  "epiques": [
+    {
+      "numero": 4, "id": "#4", "titre": "Gérer ses tâches", "url": "…", "terminee": true, "bugs": ["#14"],
+      "mesure": {
+        "ring": "0.8.0", "genre": "epique", "fusion": "auto",
+        "analyse": 540, "code": 1800, "tests": 420, "controle": 300, "relecture": 360, "livraison": 240,
+        "renvois": 1, "interruptions": 0, "bloquant": 0, "important": 1, "mineur": 2, "fichiers": 9, "lignes": 210
+      }
+    }
+  ],
+  "corrections": [
+    { "numero": 14, "id": "#14", "titre": "Le total ignore la remise", "url": "…", "terminee": true, "mesure": null, "origine": "#4" }
+  ]
+}
+```
+
+| Champ | Sens |
+|---|---|
+| `mesure` | `null` si aucun bilan n'a été publié : livraison antérieure à la 0.8.0, faite depuis une autre machine, ou pas encore faite |
+| `analyse` … `livraison` | secondes de travail |
+| `renvois` | retours au code ou aux tests après un contrôle, une relecture ou une livraison |
+| `bloquant`, `important`, `mineur` | constats de la relecture, corrigés ou non. Absents si la relecture est inconnue |
+| `fusion` | `auto`, ou `humaine` pour une pull request critique |
+| `bugs` | corrections rattachées à l'épique par `ring.mjs origine` |
+
+Ring relit au plus les 20 dernières épiques commencées et les 50 dernières corrections.
+
 ## Identité d'un robot
 
 Le plugin reconnaît un robot ainsi, et marque alors le travail commencé avec le label `ring:commence` plutôt qu'en s'assignant l'issue :
