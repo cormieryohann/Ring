@@ -2,9 +2,9 @@
 import { ErreurRing } from './commun.mjs';
 
 const CHAMPS = 'number,title,state,labels,parent,blockedBy,assignees,body,url';
-const LIMITE = 5000;
-const ASSOCIATIONS_FIABLES = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
-const CLE = /<!-- ring:cle=(\S+) -->/;
+export const LIMITE = 5000;
+export const ASSOCIATIONS_FIABLES = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+export const CLE = /<!-- ring:cle=(\S+) -->/;
 
 /** Vérifications GitHub (checks et statuts) : celles qui ont échoué et celles qui tournent encore. */
 export function etatVerifications(rollup) {

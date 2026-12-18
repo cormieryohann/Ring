@@ -247,6 +247,7 @@ test('le hook demande l\'accord pour les actes humains seulement', () => {
     'node ring.mjs verifier a.json && node ring.mjs approuver 3',
     'gh issue edit 3 --add-label "ring:approuve"',
     'gh pr merge 4 --squash',
+    'gh api --method PUT repos/{owner}/{repo}/pulls/4/merge -f merge_method=squash',
     'glab mr merge 4',
     "glab api projects/:fullpath/merge_requests/4/merge --method PUT",
     'glab issue update 3 --label ring:approuve',
@@ -256,7 +257,7 @@ test('le hook demande l\'accord pour les actes humains seulement', () => {
   ]) assert.ok(raison(c, oui), c);
   for (const c of [
     'node "C:/p/ring.mjs" statut', 'node ring.mjs verifier a.json', 'node C:/p/scripts/ring.mjs publier .ring/d.json', 'node ring.mjs livrer 4',
-    'gh issue list --label ring:approuve', 'gh pr view 4', 'npm test', 'glab mr view 4', 'glab api projects/:fullpath/merge_requests/4',
+    'gh issue list --label ring:approuve', 'gh pr view 4', 'gh api repos/{owner}/{repo}/pulls/4', 'npm test', 'glab mr view 4', 'glab api projects/:fullpath/merge_requests/4',
     'twg bb pull-requests mergeability 4', 'twg jira workitem query --jql "labels = ring-approuve"',
   ]) {
     assert.equal(raison(c, oui), null, c);
@@ -558,7 +559,7 @@ test('en ligne de commande, un état partiel sort sur stdout avec le code 2', as
     cp.spawn = (_gh, args) => vrai(process.execPath, ['-e', 'process.stdout.write(process.argv[1])', args[1] === 'list' ? ${JSON.stringify(liste)} : '{"body":"","comments":[]}']);
     syncBuiltinESMExports();`;
   const dossier = await dossierConfigure();
-  const r = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(prealable)}`, script, 'statut', '--json'], { encoding: 'utf8', cwd: dossier });
+  const r = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(prealable)}`, script, 'statut', '--json'], { encoding: 'utf8', cwd: dossier, env: { ...process.env, RING_GITHUB_API: 'gh' } });
   await rm(dossier, { recursive: true });
   assert.equal(r.status, 2, r.stderr);
   assert.equal(JSON.parse(r.stdout).illisibles[0].numero, 2);

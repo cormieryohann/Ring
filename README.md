@@ -70,6 +70,17 @@ Ring reconnaît le nom d'un dossier, un chemin, `owner/nom`, l'URL d'un dépôt,
 
 Sans dépôt désigné, `/ring:statut` fait le point sur tous les dépôts du dossier où Ring est configuré.
 
+### Dans une session cloud de Claude Code
+
+Les sessions cloud de Claude Code (claude.ai/code) ferment l'API GraphQL de GitHub : `gh issue` et `gh pr` y échouent. Ring le détecte et passe alors par l'API REST seule (`gh api`), avec les mêmes sous-issues, dépendances et pull requests. Pour forcer un mode ailleurs : `RING_GITHUB_API=rest` ou `RING_GITHUB_API=gh`.
+
+Le plugin s'y installe en ligne de commande :
+
+```bash
+claude plugin marketplace add cormieryohann/Ring
+claude plugin install ring@ring
+```
+
 ### Différences entre les forges
 
 | | GitHub | GitLab | Atlassian |

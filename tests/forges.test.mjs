@@ -1,4 +1,4 @@
-// Les adaptateurs GitLab et Atlassian, contre des faux glab et twg en mémoire.
+// Les adaptateurs GitLab, Atlassian et GitHub REST, contre des faux glab, twg et gh api en mémoire.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { adfVersTexte, joindreMeta, jsonsALaSuite, separerMeta } from '../plugins/ring/scripts/forges/commun.mjs';
+import { apiRestDemandee, forgeGithubRest } from '../plugins/ring/scripts/forges/github-rest.mjs';
 import { creerForge } from '../plugins/ring/scripts/forges/index.mjs';
 import { blocConstats, executer, verifierConstats } from '../plugins/ring/scripts/ring.mjs';
 
@@ -188,6 +189,103 @@ function fauxTwg({ accountType = 'atlassian' } = {}) {
     throw new Error(`Commande inattendue : ${args.join(' ')}`);
   };
   return { twg, issues, prs, appels };
+}
+
+// ---------- Faux GitHub, par l'API REST seule (gh api) ----------
+
+function fauxGithubRest({ login = 'alice' } = {}) {
+  const issues = new Map();
+  const prs = new Map();
+  const labels = new Set();
+  const appels = [];
+  const robot = login.endsWith('[bot]');
+  let dernier = 0;
+  const depot = { full_name: 'o/r', has_issues: true, permissions: { push: true }, owner: { login: 'o' }, default_branch: 'main', allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: true };
+  const url = (n) => `https://github.com/o/r/issues/${n}`;
+  const vue = (n) => {
+    const i = issues.get(n);
+    return { id: 1000 + n, number: n, title: i.title, state: i.state, html_url: url(n), body: i.body, labels: i.labels.map((name) => ({ name })), assignees: i.assignees.map((l) => ({ login: l })) };
+  };
+  const parId = (id) => id - 1000;
+  const page = (liste, q) => {
+    const taille = Number(q.get('per_page') ?? 30);
+    const p = Number(q.get('page') ?? 1);
+    return liste.slice((p - 1) * taille, p * taille);
+  };
+  const gh = async (args, entree) => {
+    appels.push(args.join(' '));
+    assert.equal(args[0], 'api');
+    const option = (nom) => (args.includes(nom) ? args[args.indexOf(nom) + 1] : undefined);
+    if (args[1] === 'graphql') throw new Error('GraphQL is not available');
+    const methode = option('--method') ?? 'GET';
+    const corps = args.includes('--input') ? JSON.parse(entree) : null;
+    const [chemin, requete = ''] = args[1].split('?');
+    const q = new URLSearchParams(requete);
+    const json = (x) => JSON.stringify(x);
+    if (chemin === 'user') return json({ login });
+    assert.ok(chemin.startsWith('repos/{owner}/{repo}'), chemin);
+    const r = chemin.slice('repos/{owner}/{repo}'.length).split('/').filter(Boolean);
+    const route = `${methode} ${r.map((x) => (/^\d+$/.test(x) ? ':n' : x.length === 40 || x === 'abc' ? ':sha' : x)).join('/')}`;
+    const n = Number(r[1]);
+    const issue = issues.get(n);
+    switch (route) {
+      case 'GET ': return json(depot);
+      case 'GET commits': return json([{ sha: 'abc' }]);
+      case 'GET labels': return json(page([...labels].map((name) => ({ name })), q));
+      case 'POST labels': assert.ok(!labels.has(corps.name)); labels.add(corps.name); return json(corps);
+      case 'GET issues': {
+        // L'API REST mêle les pull requests aux issues.
+        const tout = [...[...issues.keys()].map(vue), ...[...prs.keys()].map((k) => ({ number: k, title: 'PR', state: 'open', labels: [], pull_request: {} }))];
+        return json(page(tout, q));
+      }
+      case 'POST issues': {
+        for (const l of corps.labels) assert.ok(labels.has(l), `label inexistant : ${l}`);
+        issues.set(++dernier, { title: corps.title, body: corps.body, state: 'open', labels: [...corps.labels], assignees: [], comments: [], enfants: [], bloque: [] });
+        return json(vue(dernier));
+      }
+      case 'GET issues/:n': return json(vue(n));
+      case 'PATCH issues/:n': Object.assign(issue, corps.body !== undefined ? { body: corps.body } : {}, corps.state ? { state: corps.state } : {}); return json(vue(n));
+      case 'GET issues/:n/comments': return json(page(issue.comments, q));
+      case 'POST issues/:n/comments': (issue ?? prs.get(n)).comments.push({ author_association: robot ? 'NONE' : 'OWNER', body: corps.body }); return '{}';
+      case 'POST issues/:n/labels': {
+        for (const l of corps.labels) assert.ok(labels.has(l), `label inexistant : ${l}`);
+        (issue ?? prs.get(n)).labels.push(...corps.labels);
+        return '[]';
+      }
+      case 'POST issues/:n/assignees': if (robot) throw new Error('not found'); issue.assignees.push(...corps.assignees); return '{}';
+      case 'GET issues/:n/sub_issues': return json(page(issue.enfants.map(vue), q));
+      case 'POST issues/:n/sub_issues': issue.enfants.push(parId(corps.sub_issue_id)); return '{}';
+      case 'GET issues/:n/dependencies/blocked_by': return json(page(issue.bloque.map(vue), q));
+      case 'POST issues/:n/dependencies/blocked_by': issue.bloque.push(parId(corps.issue_id)); return '{}';
+      case 'GET pulls': {
+        assert.equal(q.get('state'), 'open');
+        const tete = q.get('head');
+        return json([...prs.entries()].filter(([, p]) => p.state === 'open' && `o:${p.head.ref}` === tete).map(([k, p]) => ({ number: k, html_url: p.html_url })));
+      }
+      case 'POST pulls': {
+        const k = 100 + prs.size + 1;
+        prs.set(k, { number: k, html_url: `https://github.com/o/r/pull/${k}`, state: 'open', merged: false, draft: false, title: corps.title, body: corps.body, base: corps.base, head: { ref: corps.head, sha: 'abc' }, labels: [], comments: [], fichiers: [], diff: '', checks: [], statuts: [], mergeable: null, mergeable_state: 'unknown' });
+        return json(prs.get(k));
+      }
+      case 'GET pulls/:n': {
+        const pr = prs.get(n);
+        if (option('-H') === 'Accept: application/vnd.github.diff') return pr.diff;
+        return json({ ...pr, labels: pr.labels.map((name) => ({ name })), changed_files: pr.fichiers.length, additions: 1, deletions: 0 });
+      }
+      case 'PATCH pulls/:n': prs.get(n).body = corps.body; return '{}';
+      case 'GET pulls/:n/files': return json(page(prs.get(n).fichiers.map((filename) => ({ filename })), q));
+      case 'PUT pulls/:n/merge': {
+        const pr = prs.get(n);
+        assert.equal(corps.sha, pr.head.sha);
+        Object.assign(pr, { fusion: corps, merged: true, state: 'closed' });
+        return '{}';
+      }
+      case 'GET commits/:sha/check-runs': return json({ total_count: 0, check_runs: [...prs.values()].find((p) => p.head.sha === r[1]).checks });
+      case 'GET commits/:sha/status': return json({ statuses: [...prs.values()].find((p) => p.head.sha === r[1]).statuts });
+      default: throw new Error(`Appel inattendu : ${methode} ${args[1]}`);
+    }
+  };
+  return { gh, issues, prs, labels, appels };
 }
 
 // ---------- Un même parcours pour chaque forge ----------
@@ -472,4 +570,58 @@ test('setup devine la forge, écrit la configuration et prépare la forge choisi
   } finally {
     await rm(dossier, { recursive: true });
   }
+});
+
+test('GitHub REST : parcours complet, sous-issues et dépendances natives', async () => {
+  const g = fauxGithubRest();
+  const forge = forgeGithubRest(g.gh);
+  await forge.creerLabels(Object.fromEntries(['ring:projet', 'ring:decision', 'ring:spec', 'ring:maquette', 'ring:epique', 'ring:ticket', 'ring:a-relire', 'ring:approuve', 'ring:commence'].map((l) => [l, ['ffffff', l]])));
+  await parcours(forge, (n) => `#${n}`);
+  assert.deepEqual(g.issues.get(6).bloque, [5], 'le bloqueur est un lien natif');
+  assert.deepEqual(g.issues.get(4).enfants, [5, 6]);
+  assert.ok(!g.appels.some((a) => a.includes('graphql')), 'aucun appel GraphQL');
+});
+
+test('GitHub REST : toutes les pages d\'issues sont lues, sans les pull requests', async () => {
+  const g = fauxGithubRest();
+  const forge = forgeGithubRest(g.gh);
+  await forge.creerLabels({ 'ring:projet': ['ffffff', 'projet'] });
+  for (let i = 0; i < 150; i++) await forge.creerIssue({ titre: `P${i}`, label: 'ring:projet', corps: 'x' });
+  g.prs.set(999, { head: { ref: 'b' }, state: 'open' });
+  const lues = await forge.issues();
+  assert.equal(lues.length, 150);
+  assert.deepEqual(lues[149], { number: 150, title: 'P149', state: 'OPEN', labels: [{ name: 'ring:projet' }], parent: null, blockedBy: { nodes: [] }, assignees: [], body: 'x\n', url: 'https://github.com/o/r/issues/150', cle: null });
+});
+
+test('GitHub REST : la pull request est créée, relue, puis fusionnée ou laissée à l\'humain', async () => {
+  for (const [fichiers, attendu] of [
+    [['src/taches.js'], /^FUSIONNEE/],
+    [['db/migrations/002.sql'], /^FUSION_HUMAINE[\s\S]*Base de données/],
+  ]) {
+    const g = fauxGithubRest();
+    const forge = forgeGithubRest(g.gh);
+    await avecDossier(async (ecrire) => {
+      assert.match(await executer(['pr', 'ring/epique-4', '--titre', 'Gérer', '--corps', await ecrire('pr.md', 'Closes #4')], forge), /^PR 101 https:\/\/github\.com/);
+      assert.match(await executer(['pr', 'ring/epique-4', '--corps', await ecrire('pr.md', 'Closes #4, revu')], forge), /^PR 101/);
+      const pr = g.prs.get(101);
+      assert.equal(pr.base, 'main');
+      assert.match(pr.body, /revu/);
+      Object.assign(pr, { fichiers, diff: fichiers.map((f) => `diff --git a/${f} b/${f}\n--- /dev/null\n+++ b/${f}\n@@ -0,0 +1 @@\n+x`).join('\n'), checks: [{ name: 'ci', status: 'in_progress', conclusion: null }] });
+      assert.match(await executer(['livrer', '101'], forge), /^A_CORRIGER[\s\S]*ne sont pas publiés/);
+      await executer(['constats', '101', await ecrire('c.json', { constats: [] })], forge);
+      assert.match(await executer(['livrer', '101'], forge), /^ATTENTE[\s\S]*ci/);
+      Object.assign(pr, { checks: [{ name: 'ci', status: 'completed', conclusion: 'success' }], statuts: [{ context: 'lint', state: 'success' }], mergeable: true, mergeable_state: 'clean' });
+      assert.match(await executer(['livrer', '101'], forge), attendu);
+    });
+    const pr = g.prs.get(101);
+    if (String(attendu).includes('FUSIONNEE')) assert.deepEqual(pr.fusion, { merge_method: 'squash', sha: 'abc' });
+    else assert.deepEqual([pr.fusion, pr.labels], [undefined, ['ring:critique']]);
+  }
+});
+
+test('GitHub REST : choisi d\'office dans une session cloud, ou à la demande', () => {
+  assert.equal(apiRestDemandee({ CLAUDE_CODE_REMOTE: 'true' }), true);
+  assert.equal(apiRestDemandee({ CLAUDE_CODE_REMOTE: 'true', RING_GITHUB_API: 'gh' }), false);
+  assert.equal(apiRestDemandee({ RING_GITHUB_API: 'rest' }), true);
+  assert.equal(apiRestDemandee({}), false);
 });

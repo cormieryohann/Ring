@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { ErreurRing, lanceur } from './commun.mjs';
 import { forgeAtlassian } from './atlassian.mjs';
 import { forgeGithub } from './github.mjs';
+import { apiRestDemandee, forgeGithubRest } from './github-rest.mjs';
 import { forgeGitlab } from './gitlab.mjs';
 
 export const FORGES = { github: 'GitHub', gitlab: 'GitLab', atlassian: 'Atlassian (Jira et Bitbucket, via twg)' };
@@ -39,10 +40,14 @@ export async function ecrireConfig(cwd, config) {
   return join(dossier, 'config.json');
 }
 
-/** `lanceurs` remplace gh, glab ou twg, pour les tests. */
-export function creerForge(config, lanceurs = {}) {
+/** `lanceurs` remplace gh, glab ou twg, pour les tests. `env` choisit l'API de GitHub. */
+export function creerForge(config, lanceurs = {}, env = process.env) {
   const outil = (nom) => lanceurs[nom] ?? lanceur(nom);
-  if (config?.forge === 'github') return forgeGithub(outil('gh'));
+  if (config?.forge === 'github') {
+    // Un faux gh (tests) imite toujours le gh classique.
+    const rest = !lanceurs.gh && apiRestDemandee(env);
+    return rest ? forgeGithubRest(outil('gh')) : forgeGithub(outil('gh'));
+  }
   if (config?.forge === 'gitlab') return forgeGitlab(outil('glab'));
   if (config?.forge === 'atlassian') return forgeAtlassian(outil('twg'), config);
   throw new ErreurRing(`Forge inconnue dans .ring/config.json : « ${config?.forge} ». Relance /ring:setup.`);

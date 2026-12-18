@@ -10,9 +10,10 @@ import { realpathSync } from 'node:fs';
 import { espaceAvecRing } from './espace.mjs';
 
 const OUTIL = String.raw`\b(?:gh|glab|twg)(?:\.exe)?["']?\s`;
-/** Fusions directes, sur chaque forge : gh pr merge, glab mr merge, l'API de fusion de GitLab, twg bitbucket pull-requests merge. */
+/** Fusions directes, sur chaque forge : gh pr merge, l'API de fusion de GitHub, glab mr merge, l'API de fusion de GitLab, twg bitbucket pull-requests merge. */
 const FUSIONS = [
   /\bgh(\.exe)?["']?\s+pr\s+merge\b/,
+  /\bgh(\.exe)?["']?\s+api\b.*pulls\/[^/\s]+\/merge\b/,
   /\bglab(\.exe)?["']?\s+mr\s+merge\b/,
   /\bglab(\.exe)?["']?\s+api\b.*merge_requests\/[^/\s]+\/merge\b/,
   /\btwg(\.exe)?["']?\s+(.*\s)?(bb|bitbucket)\s+pull-requests\s+merge\b/,

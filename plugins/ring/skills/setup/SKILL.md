@@ -25,7 +25,7 @@ Si la session n'est pas dans un dépôt Git, ou si la demande en désigne un aut
    Mets en premier, comme recommandée, la forge détectée. La forge devinée n'est qu'une proposition : une équipe peut héberger son code sur GitHub et suivre son travail ailleurs. Ring ne gère pas encore ce mélange ; dans ce cas, dis-le et arrête-toi.
 4. **Accès.** Vérifie que l'outil est installé et connecté :
 
-   - GitHub : `gh auth status`. Sinon, l'humain installe [gh](https://cli.github.com) puis lance `gh auth login`.
+   - GitHub : `gh auth status`. Sinon, l'humain installe [gh](https://cli.github.com) puis lance `gh auth login`. Dans une session cloud de Claude Code, `gh auth status` peut déclarer invalide un jeton qui marche : vérifie plutôt avec `gh api user --jq .login`.
    - GitLab : `glab auth status`. Sinon, l'humain installe [glab](https://gitlab.com/gitlab-org/cli) puis lance `glab auth login`.
    - Atlassian : `twg --mode user whoami -o json`. Sinon, l'humain installe twg et s'y connecte lui-même.
 
