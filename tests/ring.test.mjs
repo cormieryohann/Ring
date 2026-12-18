@@ -87,6 +87,7 @@ function fauxGitHub({ login = 'alice', labels = Object.keys(LABELS), droit = 'WR
     const issue = issues.get(Number(numero));
     if (action === 'view') return JSON.stringify({ ...vue(Number(numero)), labels: issue.labels.map((name) => ({ name })), body: issue.corps, comments: issue.commentaires });
     if (action === 'comment') issue.commentaires.push({ authorAssociation: robot ? 'NONE' : 'OWNER', body: entree });
+    else if (action === 'close') issue.etat = 'CLOSED';
     else if (action === 'edit' && option('--add-assignee')) {
       if (robot) throw new Error(`'${login}' not found`);
       issue.assignes.push(login);
@@ -270,7 +271,7 @@ const enDonnees = async (g, ...args) => JSON.parse(await executer(['statut', ...
 
 test('statut --json suit un projet de la première décision à la clôture', async () => {
   const g = fauxGitHub();
-  assert.deepEqual(await enDonnees(g), { version: 1, projets: [], illisibles: [] });
+  assert.deepEqual(await enDonnees(g), { version: 1, projets: [], illisibles: [], corrections: [] });
   g.creer('Todo', 'ring:projet');
   const base = g.creer('Quelle base ?', 'ring:decision', { parent: 1, assignes: ['alice'] });
   g.creer('Quel schéma ?', 'ring:decision', { parent: 1, bloque: [base] });
@@ -479,7 +480,7 @@ test('init accepte un robot, dont GitHub ne donne pas les droits, et refuse un l
   process.chdir(dossier);
   try {
     const g = fauxGitHub({ login: ROBOT, droit: '', labels: [] });
-    assert.match(await executer(['init'], g.gh), /11 label\(s\)/);
+    assert.match(await executer(['init'], g.gh), /12 label\(s\)/);
     await assert.rejects(executer(['init'], fauxGitHub({ droit: 'READ' }).gh), /droit d'écriture/);
   } finally {
     process.chdir(depart);
@@ -783,11 +784,47 @@ test('rien n\'est fusionné tant qu\'il reste à corriger ou à attendre', async
 });
 
 test('livrer refuse ce qui n\'est pas une pull request d\'épique ouverte, et signale un refus de GitHub', async () => {
-  await assert.rejects(livrer(prEpique({ pr: { headRefName: 'feature/x' } })), /ne vient pas d'une branche d'épique Ring/);
+  await assert.rejects(livrer(prEpique({ pr: { headRefName: 'feature/x' } })), /ne vient pas d'une branche Ring/);
   await assert.rejects(livrer(prEpique({ pr: { state: 'CLOSED' } })), /plus ouverte/);
   assert.match(await livrer(prEpique({ pr: { state: 'MERGED' } })), /^FUSIONNEE[\s\S]*Déjà fusionnée/, 'fusionnée par un humain');
   await assert.rejects(livrer(prEpique({}, { fusions: {} })), /Aucune méthode de fusion/);
   const protegee = prEpique({ pr: { refus: 'review required' } });
   await assert.rejects(livrer(protegee), /fusion automatique a échoué[\s\S]*review required[\s\S]*attend un humain/);
   assert.deepEqual(protegee.prs.get(7).labels, [], 'aucun label de fusion après un refus');
+});
+
+// ---------- Corrections ----------
+
+test('une correction avance sans projet, puis sa fusion clôt l\'issue', async () => {
+  const g = prEpique({ pr: { headRefName: 'ring/correction-1' }, lignes: 100 }, { labels: Object.keys(LABELS).filter((l) => l !== 'ring:correction') });
+  assert.equal(await executer(['creer', 'correction', 'Total faux'], g.gh), 'CREE 1', 'le label manquant est créé');
+  await executer(['prendre', '1'], g.gh);
+  assert.match(await executer(['garde', 'correction', '1'], g.gh), /\nBRANCHE ring\/correction-1$/);
+  assert.match(await executer(['statut'], g.gh), /Aucun projet[\s\S]*# Corrections\n  - Total faux \(#1\) : en cours, \/ring:correction 1$/);
+  assert.deepEqual((await enDonnees(g)).corrections.map((c) => [c.id, c.situation]), [['#1', 'en-cours']]);
+  assert.match(await livrer(g), /^FUSIONNEE[\s\S]*Clos : Total faux \(#1\)\./);
+  assert.equal(g.issues.get(1).etat, 'CLOSED');
+  await assert.rejects(executer(['garde', 'correction', '1'], g.gh), /déjà close/);
+});
+
+test('une correction de plus de 5 fichiers ou 100 lignes attend l\'humain', async () => {
+  const pr = { headRefName: 'ring/correction-1' };
+  const six = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`src/f${i}.js`, ['x']]));
+  for (const [autres, motif] of [[{ lignes: 101 }, /101 lignes modifiées \(plus de 100\)/], [{ fichiers: six }, /6 fichiers modifiés \(plus de 5\)/]]) {
+    const g = prEpique({ ...autres, pr });
+    const reponse = await livrer(g);
+    assert.match(reponse, /^FUSION_HUMAINE/);
+    assert.match(reponse, motif);
+    assert.equal(g.prs.get(7).fusion, undefined);
+  }
+});
+
+test('adopter reprend une issue ordinaire, jamais une issue d\'un autre circuit', async () => {
+  const g = fauxGitHub();
+  g.creer('Bug signalé', 'bug');
+  g.creer('Créer', 'ring:ticket');
+  await assert.rejects(executer(['garde', 'correction', '1'], g.gh), /ring\.mjs adopter 1/);
+  await executer(['adopter', '1'], g.gh);
+  assert.match(await executer(['garde', 'correction', '1'], g.gh), /BRANCHE ring\/correction-1/);
+  await assert.rejects(executer(['adopter', '2'], g.gh), /type « ticket »/);
 });

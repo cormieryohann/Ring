@@ -12,6 +12,8 @@ Ring est une factory de création de logiciels : un humain décide de quoi const
 
 `/ring:statut` indique à tout moment où tu en es et quelle commande lancer.
 
+Pour un bug ou un petit ajustement, pas besoin de ces étapes : `/ring:correction <description ou issue>` suit un [circuit court](#le-circuit-court).
+
 ## Installation
 
 Il faut [Node.js](https://nodejs.org) 20 ou plus, Git, et l'outil en ligne de commande de ta forge, connecté :
@@ -95,6 +97,17 @@ Sans dépôt désigné, `/ring:statut` fait le point sur tous les dépôts du do
 L'orchestrateur est la session elle-même : dans Claude Code, un sous-agent ne peut pas en lancer d'autres. Le réalisateur écrit le code et le testeur, un autre agent, écrit les tests : celui qui code ne juge pas son propre travail. Les tests restent minimalistes et suivent la règle des 80/20 : en général un à trois par ticket, sur le parcours nominal, les règles métier et les erreurs que l'utilisateur provoque. Les pannes d'infrastructure (S3, base, réseau), les cas très rares et les tests trop coûteux à mettre en place sont écartés, sauf si la spec en fait une règle, pour ne pas freiner la réalisation. L'orchestrateur contrôle chaque ticket (diff, tests, critères), puis lance `ring.mjs livrer`, qui fusionne la pull request si elle n'est pas critique.
 
 Une pull request est **critique**, et sa fusion te revient, si elle modifie plus de 20 fichiers, plus de 300 lignes, ou touche à la base de données, à la sécurité ou aux dépendances. Ring la marque `ring:critique` et explique pourquoi. Le détail de la règle est dans [donnees.md](plugins/ring/references/donnees.md#fusion-automatique).
+
+## Le circuit court
+
+```text
+/ring:correction le total du panier ignore la remise
+/ring:correction 42
+```
+
+`/ring:correction` traite un bug, un texte ou un petit ajustement de l'existant avec une issue, une branche et une pull request, sans spec, maquette ni découpage. La session trouve la cause et écrit un test qui échoue, `ring:realisateur` corrige, `ring:relecteur` relit, puis Ring livre. Avec un numéro, Ring reprend une issue déjà écrite par l'équipe.
+
+Aucune spec n'encadre ce changement : la fusion automatique est donc plus stricte. Au-delà de **5 fichiers ou 100 lignes**, ou si la base de données, la sécurité ou les dépendances sont touchées, c'est toi qui fusionnes. Si la demande suppose un choix de produit ou contredit une spec approuvée, Ring s'arrête et te renvoie vers `/ring:wayfinder`.
 
 ## Ce qui te revient
 

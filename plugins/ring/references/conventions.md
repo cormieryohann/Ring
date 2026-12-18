@@ -35,9 +35,11 @@ L'humain intervient au wayfinder et à la maquette ; ensuite, les agents avancen
 
 - les réponses aux décisions (ne réponds jamais à sa place, même si la réponse te semble évidente : recommande) ;
 - l'approbation de la spec et de la maquette ;
-- la fusion des pull requests critiques : plus de 20 fichiers, plus de 300 lignes, ou un changement de base de données, de sécurité ou de dépendances.
+- la fusion des pull requests critiques : plus de 20 fichiers, plus de 300 lignes, ou un changement de base de données, de sécurité ou de dépendances. Pour une correction, les seuils sont de 5 fichiers et 100 lignes.
 
-Le découpage est publié sans accord, et `ring.mjs livrer` fusionne seule une pull request d'épique qui n'est pas critique.
+Le découpage est publié sans accord, et `ring.mjs livrer` fusionne seule une pull request d'épique ou de correction qui n'est pas critique.
+
+Une **correction** (`/ring:correction`) suit un circuit court : ni spec, ni maquette, ni découpage. Elle ne sert qu'à un bug ou à un petit ajustement de l'existant, jamais à contourner une spec approuvée.
 
 La commande `approuver`, comme une fusion lancée directement (`gh pr merge`, `glab mr merge`, `twg bitbucket pull-requests merge`), déclenche une demande d'autorisation : c'est l'humain qui répond. Si la demande est refusée, ne la contourne pas et ne la relance pas telle quelle : demande ce qu'il faut changer. N'ajoute jamais le label `ring:approuve` toi-même, et ne retire jamais la marque `ring:critique` d'une pull request.
 
@@ -53,7 +55,7 @@ Tout vit dans l'outil de l'équipe, choisi une fois pour toutes par `/ring:setup
 
 Si une commande répond que Ring n'est pas configuré, lance le skill `ring:setup`, puis reprends.
 
-Chaque issue porte un label Ring et a un parent :
+Chaque issue porte un label Ring et, sauf le projet et la correction, a un parent :
 
 | Issue | Label | Parent |
 |---|---|---|
@@ -63,6 +65,7 @@ Chaque issue porte un label Ring et a un parent :
 | Maquette | `ring:maquette` | le projet |
 | Épique | `ring:epique` | le projet |
 | Ticket | `ring:ticket` | l'épique |
+| Correction | `ring:correction` | aucun |
 
 Dans Jira, les labels s'écrivent avec un tiret (`ring-spec`) : Ring fait la conversion, écris toujours `ring:spec`.
 
@@ -81,9 +84,10 @@ Passe toujours par `ring.mjs` : il parle à la bonne forge, et il tient les lien
 | Remplacer la description | `ring.mjs modifier <issue> --corps <fichier>` |
 | Commenter | `ring.mjs commenter <issue> --corps <fichier>` |
 | Clore | `ring.mjs fermer <issue> [--commentaire <fichier>]` |
-| Marquer un ticket réalisé | `ring.mjs etiqueter <ticket> ring:a-relire` |
+| Marquer un ticket ou une correction réalisé | `ring.mjs etiqueter <issue> ring:a-relire` |
+| Faire d'une issue existante une correction | `ring.mjs adopter <issue>` |
 
-- `<type>` vaut `projet`, `decision`, `spec`, `maquette`, `epique` ou `ticket`. Seul un projet n'a pas de parent.
+- `<type>` vaut `projet`, `decision`, `spec`, `maquette`, `epique`, `ticket` ou `correction`. Seuls un projet et une correction n'ont pas de parent.
 - `creer` répond `CREE <issue>` : c'est l'identifiant à reprendre dans les commandes suivantes.
 - Une issue s'écrit comme la forge l'affiche : `12` ou `#12` sur GitHub et GitLab, `PROJ-12` dans Jira. Les numéros des commandes et des sorties de Ring suivent cette forme.
 - Écris les textes en Markdown dans un fichier sous `.ring/` (ignoré par Git), puis passe-le avec `--corps`. Dans Jira, Ring les convertit au format riche ; à la relecture, la mise en forme peut varier un peu.
@@ -92,7 +96,7 @@ Passe toujours par `ring.mjs` : il parle à la bonne forge, et il tient les lien
 
 ## Marquer ce qui est commencé
 
-`ring.mjs prendre <issue>` marque une décision, une épique ou un ticket comme commencé, et c'est ce repère qui permet de reprendre après une interruption.
+`ring.mjs prendre <issue>` marque une décision, une épique, un ticket ou une correction comme commencé, et c'est ce repère qui permet de reprendre après une interruption.
 
 - Pour une personne, l'issue lui est assignée.
 - Pour un robot (une application GitHub, un robot de projet GitLab, un compte d'application Atlassian), l'issue reçoit le label `ring:commence`, car on ne peut pas toujours lui assigner une issue.

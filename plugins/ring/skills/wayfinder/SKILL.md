@@ -15,7 +15,7 @@ Cette étape produit des décisions et une spec, jamais de code.
 Dans un espace qui contient plusieurs dépôts, une idée peut viser un logiciel qui n'a pas encore de dépôt. Si aucun dépôt n'est désigné, ou si celui qui est désigné est `INTROUVABLE`, propose de le créer comme le disent les conventions. Fais valider le nom du dépôt par l'humain avant de le créer.
 
 - La demande est un numéro de projet : va à « Avancer ».
-- La demande est une idée : va à « Tracer la carte ».
+- La demande est une idée : va à « Tracer la carte ». Si c'est un bug ou un petit ajustement d'un logiciel existant, sans choix de produit à faire, propose plutôt `/ring:correction <description>`.
 - La demande est vide : lance `RING statut`, puis demande quelle idée explorer ou quel projet reprendre.
 
 ## Tracer la carte

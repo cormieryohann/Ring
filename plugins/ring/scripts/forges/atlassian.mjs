@@ -5,7 +5,7 @@
 import { ErreurRing, adfVersTexte, avecFichierTemporaire, joindreMeta, lier, numeroDe, separerMeta } from './commun.mjs';
 
 /** Types Jira par défaut ; /ring:setup peut les changer (--types ticket=Récit,decision=Tâche). */
-export const TYPES_JIRA = { projet: 'Epic', decision: 'Task', spec: 'Task', maquette: 'Task', epique: 'Epic', ticket: 'Story' };
+export const TYPES_JIRA = { projet: 'Epic', decision: 'Task', spec: 'Task', maquette: 'Task', epique: 'Epic', ticket: 'Story', correction: 'Bug' };
 /** Types qui reçoivent aussi le parent natif de Jira : leur parent (projet, épique) est un Epic. */
 const PARENT_NATIF = new Set(['decision', 'spec', 'maquette', 'ticket']);
 const TYPES_RING = Object.keys(TYPES_JIRA);

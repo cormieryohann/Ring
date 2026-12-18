@@ -24,6 +24,7 @@ export const LABELS = {
   'ring:maquette': ['d4c5f9', 'Maquette front-end du projet'],
   'ring:epique': ['0e8a16', 'Épique à réaliser'],
   'ring:ticket': ['bfe5bf', 'Ticket appartenant à une épique'],
+  'ring:correction': ['d93f0b', 'Correction courte, sans spec ni maquette'],
   'ring:approuve': ['fbca04', 'Validé par un humain'],
   'ring:a-relire': ['f9d0c4', 'Réalisé, en attente de fusion'],
   'ring:commence': ['ededed', 'Commencé par un robot, que la forge ne permet pas d\'assigner'],
@@ -36,6 +37,9 @@ let affiche = (n) => `#${n}`;
 /** Identifiant à taper dans une commande : 12 ou PROJ-12. */
 const idTexte = (n) => affiche(n).replace(/^#/, '');
 const brancheEpique = (n) => `ring/epique-${idTexte(n)}`;
+const brancheCorrection = (n) => `ring/correction-${idTexte(n)}`;
+/** Branche livrée par Ring : celle d'une épique ou celle d'une correction. */
+const BRANCHE_RING = /^ring\/(epique|correction)-([A-Za-z0-9_-]+)$/;
 
 // ---------- Lecture ----------
 
@@ -52,7 +56,7 @@ async function charger(forge) {
   const avec = (label) => toutes.filter((i) => aLabel(i, label));
   const avecCommentaires = (label) => Promise.all(avec(label).filter(ouverte).map(async (i) => ({ ...i, comments: await forge.commentaires(i.number) })));
   const [specs, maquettes] = await Promise.all([avecCommentaires('ring:spec'), avecCommentaires('ring:maquette')]);
-  return { projets: avec('ring:projet'), decisions: avec('ring:decision'), specs, maquettes, epiques: avec('ring:epique'), tickets: avec('ring:ticket') };
+  return { projets: avec('ring:projet'), decisions: avec('ring:decision'), specs, maquettes, epiques: avec('ring:epique'), tickets: avec('ring:ticket'), corrections: avec('ring:correction') };
 }
 
 // ---------- Approbations ----------
@@ -148,16 +152,23 @@ function exigerEpique(donnees, numero) {
   return epique;
 }
 
+function exigerCorrection(donnees, numero) {
+  const correction = donnees.corrections.find((i) => i.number === numero);
+  if (!correction) throw new ErreurRing(`${affiche(numero)} n'est pas une correction Ring (label ring:correction). Pour reprendre une issue existante : ring.mjs adopter ${idTexte(numero)}.`);
+  if (!ouverte(correction)) throw new ErreurRing(`La correction ${ref(correction)} est déjà close.`);
+  return correction;
+}
+
 // ---------- Travail interrompu ----------
 
 const OPERATIONS_GIT = ['MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'sequencer', 'BISECT_LOG'];
 
 /**
- * Vrai si les modifications non commitées sont celles d'une réalisation interrompue de cette épique.
+ * Vrai si les modifications non commitées sont celles d'une réalisation interrompue de cette épique (ou de cette correction, avec sa branche).
  * Au moindre doute la réponse est non, et l'agent pose la question. Ne modifie rien.
  */
-export function travailInterrompu(epique, cwd) {
-  if (!commencee(epique)) return false;
+export function travailInterrompu(issue, cwd, branche = brancheEpique(issue.number)) {
+  if (!commencee(issue)) return false;
   const git = (...args) => {
     const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
     return r.status === 0 ? r.stdout.split(/\r?\n/).filter(Boolean) : null;
@@ -167,7 +178,7 @@ export function travailInterrompu(epique, cwd) {
   if (!etat || !reperes) return false;
   const fichiers = etat.filter((l) => !l.startsWith('# '));
   return (
-    etat.includes(`# branch.head ${brancheEpique(epique.number)}`) &&
+    etat.includes(`# branch.head ${branche}`) &&
     fichiers.length > 0 &&
     !fichiers.some((l) => l.startsWith('u ')) && // conflit
     !reperes.some((r) => existsSync(chemin(cwd, r)))
@@ -325,6 +336,14 @@ function rapport(etat, donnees) {
 }
 
 // Format décrit dans references/donnees.md : tout changement incompatible augmente ce numéro.
+/** Situation d'une correction ouverte : 'a-relire' (sa pull request attend) | 'en-cours' | 'prete' */
+const situationCorrection = (c) => (aLabel(c, 'ring:a-relire') ? 'a-relire' : commencee(c) ? 'en-cours' : 'prete');
+
+function rapportCorrections(corrections) {
+  const libelle = { 'a-relire': 'pull request à relire et fusionner', 'en-cours': 'en cours', prete: 'prête' };
+  return ['# Corrections', ...corrections.map((c) => `  - ${ref(c)} : ${libelle[situationCorrection(c)]}, /ring:correction ${idTexte(c.number)}`)].join('\n');
+}
+
 const VERSION_ETAT = 1;
 
 /** Le même état que `rapport`, pour un programme. */
@@ -354,6 +373,12 @@ function etatEnDonnees(etat, donnees) {
 /** Un projet illisible ne cache pas les autres : il est listé à part et le code de sortie vaut 2. */
 function statutEnDonnees(donnees, projets, unSeul) {
   const resultat = { version: VERSION_ETAT, projets: [], illisibles: [] };
+  if (!unSeul) {
+    resultat.corrections = donnees.corrections.filter(ouverte).map((c) => ({
+      numero: c.number, id: affiche(c.number), titre: c.title, url: c.url,
+      situation: situationCorrection(c), assignes: c.assignees.map((a) => a.login), commence: commencee(c),
+    }));
+  }
   for (const p of projets) {
     try {
       resultat.projets.push(etatEnDonnees(etatProjet(donnees, p), donnees));
@@ -453,6 +478,8 @@ export function constatsPublies(corps) {
 
 /** Au-delà de ces seuils, ou au moindre changement de base de données, de sécurité ou de dépendances, un humain fusionne. */
 export const SEUILS = { fichiers: 20, lignes: 300 };
+/** Plus bas pour une correction : aucun humain n'a approuvé de spec avant elle. */
+export const SEUILS_CORRECTION = { fichiers: 5, lignes: 100 };
 
 const DEPENDANCES =
   /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|pom\.xml|(build|settings)\.gradle(\.kts)?|gradle\.lockfile|requirements[^/]*\.txt|Pipfile(\.lock)?|poetry\.lock|pyproject\.toml|uv\.lock|go\.(mod|sum)|Cargo\.(toml|lock)|Gemfile(\.lock)?|composer\.(json|lock)|[^/]+\.csproj|packages\.lock\.json)$/i;
@@ -512,11 +539,11 @@ function lignesDuDiff(diff) {
  * Décide si une pull request est critique. `diff` vaut null s'il n'a pas pu être lu :
  * on ne peut alors rien écarter, et la pull request est critique.
  */
-export function criticite({ changedFiles = 0, additions = 0, deletions = 0, files = [] }, diff) {
+export function criticite({ changedFiles = 0, additions = 0, deletions = 0, files = [] }, diff, seuils = SEUILS) {
   const raisons = [];
   const lignes = additions + deletions;
-  if (changedFiles > SEUILS.fichiers) raisons.push(`${changedFiles} fichiers modifiés (plus de ${SEUILS.fichiers})`);
-  if (lignes > SEUILS.lignes) raisons.push(`${lignes} lignes modifiées (plus de ${SEUILS.lignes})`);
+  if (changedFiles > seuils.fichiers) raisons.push(`${changedFiles} fichiers modifiés (plus de ${seuils.fichiers})`);
+  if (lignes > seuils.lignes) raisons.push(`${lignes} lignes modifiées (plus de ${seuils.lignes})`);
   const contenus = diff === null ? new Map() : lignesDuDiff(diff);
   const chemins = [...new Set([...files.map((f) => f.path), ...contenus.keys()])];
   for (const regle of REGLES) {
@@ -556,7 +583,8 @@ async function lireTexte(fichier, objet) {
   }
 }
 
-const TYPES_ISSUE = ['projet', 'decision', 'spec', 'maquette', 'epique', 'ticket'];
+const TYPES_ISSUE = ['projet', 'decision', 'spec', 'maquette', 'epique', 'ticket', 'correction'];
+const SANS_PARENT = ['projet', 'correction'];
 
 async function issueRing(forge, numero) {
   const issue = (await forge.issues()).find((i) => i.number === numero);
@@ -623,18 +651,28 @@ export const commandes = {
     const donnees = await charger(forge);
     const projets = numero ? [trouverProjet(donnees, forge.lireId(numero, 'Numéro de projet'))] : donnees.projets.filter(ouverte);
     if (json) return statutEnDonnees(donnees, projets, Boolean(numero));
-    if (!projets.length) return 'Aucun projet Ring ouvert dans ce dépôt.\nProchaine action : /ring:wayfinder suivi de ton idée';
-    return projets.map((p) => rapport(etatProjet(donnees, p), donnees)).join('\n\n');
+    const corrections = numero ? [] : donnees.corrections.filter(ouverte);
+    const parties = projets.map((p) => rapport(etatProjet(donnees, p), donnees));
+    if (!projets.length) parties.push('Aucun projet Ring ouvert dans ce dépôt.\nProchaine action : /ring:wayfinder suivi de ton idée');
+    if (corrections.length) parties.push(rapportCorrections(corrections));
+    return parties.join('\n\n');
   },
 
   async garde(forge, [etape, numero], _env, cwd) {
-    if (!['maquette', 'tickets', 'epique'].includes(etape)) throw new ErreurRing('Étape attendue : maquette, tickets ou epique.');
+    if (!['maquette', 'tickets', 'epique', 'correction'].includes(etape)) throw new ErreurRing('Étape attendue : maquette, tickets, epique ou correction.');
     const donnees = await charger(forge);
     const n = forge.lireId(numero, 'Numéro');
     if (etape === 'epique') {
       const epique = exigerEpique(donnees, n);
       const lignes = [`Étape ouverte : ${ref(epique)}`, `BRANCHE ${brancheEpique(n)}`];
       if (travailInterrompu(epique, cwd)) lignes.push('TRAVAIL_INTERROMPU : les modifications non commitées viennent de cette épique. Garde-les, examine-les et continue sans demander.');
+      return lignes.join('\n');
+    }
+    if (etape === 'correction') {
+      const correction = exigerCorrection(donnees, n);
+      const branche = brancheCorrection(n);
+      const lignes = [`Étape ouverte : ${ref(correction)}`, `BRANCHE ${branche}`];
+      if (travailInterrompu(correction, cwd, branche)) lignes.push('TRAVAIL_INTERROMPU : les modifications non commitées viennent de cette correction. Garde-les, examine-les et continue sans demander.');
       return lignes.join('\n');
     }
     const etat = etatProjet(donnees, trouverProjet(donnees, n));
@@ -676,14 +714,29 @@ export const commandes = {
     if (!titre) throw new ErreurRing('Titre attendu.');
     const corps = options.corps ? await lireTexte(options.corps, 'de description') : '';
     const parent = options.parent ? forge.lireId(options.parent, 'Parent') : null;
-    if (type !== 'projet' && !parent) throw new ErreurRing(`Une issue « ${type} » a un parent : --parent <numéro>.`);
+    if (!SANS_PARENT.includes(type) && !parent) throw new ErreurRing(`Une issue « ${type} » a un parent : --parent <numéro>.`);
     const bloquePar = (options['bloque-par'] ?? '').split(',').filter(Boolean).map((x) => forge.lireId(x, 'Bloqueur'));
     if (['spec', 'maquette'].includes(type)) {
       const deja = (await forge.issues()).find((i) => ouverte(i) && aLabel(i, `ring:${type}`) && i.parent?.number === parent);
       if (deja) throw new ErreurRing(`Le projet a déjà une ${type} ouverte : ${ref(deja)}. Modifie-la avec « ring.mjs modifier ».`);
     }
+    // Un dépôt préparé par une version plus ancienne de Ring n'a pas encore ce label.
+    if (type === 'correction') await forge.creerLabels({ 'ring:correction': LABELS['ring:correction'] });
     const n = await forge.creerIssue({ titre, label: `ring:${type}`, parent, bloquePar, corps });
     return `CREE ${idTexte(n)}`;
+  },
+
+  /** Fait d'une issue ordinaire, déjà écrite par l'équipe, une correction Ring. */
+  async adopter(forge, [numero]) {
+    const n = forge.lireId(numero, "Numéro d'issue");
+    const issue = (await forge.issues()).find((i) => i.number === n);
+    if (issue && aLabel(issue, 'ring:correction')) return `${ref(issue)} est déjà une correction Ring.`;
+    const type = issue && TYPES_ISSUE.find((t) => aLabel(issue, `ring:${t}`));
+    if (type) throw new ErreurRing(`${ref(issue)} est déjà une issue Ring de type « ${type} » : elle suit son propre circuit.`);
+    if (issue && !ouverte(issue)) throw new ErreurRing(`${ref(issue)} est déjà close.`);
+    await forge.creerLabels({ 'ring:correction': LABELS['ring:correction'] });
+    await forge.ajouterLabel(n, 'ring:correction');
+    return `${affiche(n)} est une correction Ring.`;
   },
 
   async modifier(forge, args) {
@@ -777,7 +830,7 @@ export const commandes = {
   async prendre(forge, [numero]) {
     const n = forge.lireId(numero, "Numéro d'issue");
     const issue = (await forge.issues()).find((i) => i.number === n);
-    if (!issue || !['ring:decision', 'ring:epique', 'ring:ticket'].some((l) => aLabel(issue, l))) throw new ErreurRing(`${issue ? ref(issue) : affiche(n)} n'est ni une décision, ni une épique, ni un ticket Ring.`);
+    if (!issue || !['ring:decision', 'ring:epique', 'ring:ticket', 'ring:correction'].some((l) => aLabel(issue, l))) throw new ErreurRing(`${issue ? ref(issue) : affiche(n)} n'est ni une décision, ni une épique, ni un ticket, ni une correction Ring.`);
     if (!ouverte(issue)) throw new ErreurRing(`${ref(issue)} est déjà close.`);
     const { login, robot } = await forge.identite();
     if (!robot) {
@@ -804,7 +857,7 @@ export const commandes = {
   /** Crée la pull request de la branche, ou remplace la description de celle qui existe. */
   async pr(forge, args) {
     const { positionnels: [branche], options } = lireOptions(args, ['titre', 'corps']);
-    if (!/^ring\/epique-[A-Za-z0-9_-]+$/.test(branche ?? '')) throw new ErreurRing('Branche d\'épique attendue : ring/epique-<numéro>.');
+    if (!BRANCHE_RING.test(branche ?? '')) throw new ErreurRing('Branche d\'épique ou de correction attendue : ring/epique-<numéro> ou ring/correction-<numéro>.');
     const corps = await lireTexte(options.corps, 'de description');
     const existante = await forge.prDeBranche(branche);
     if (existante) {
@@ -826,16 +879,17 @@ export const commandes = {
   },
 
   /**
-   * Fusionne la pull request d'une épique si elle n'est pas critique et que tout est au vert.
+   * Fusionne la pull request d'une épique ou d'une correction si elle n'est pas critique et que tout est au vert.
    * Première ligne de la réponse : A_CORRIGER, ATTENTE, FUSION_HUMAINE ou FUSIONNEE.
    */
   async livrer(forge, [numero]) {
     const n = forge.lireId(numero, 'Numéro de pull request');
     const pr = await forge.voirPR(n);
-    const epique = /^ring\/epique-([A-Za-z0-9_-]+)$/.exec(pr.branche)?.[1];
-    if (!epique) throw new ErreurRing(`${pr.url} ne vient pas d'une branche d'épique Ring (ring/epique-<numéro>).`);
-    // Fusionnée par un humain : il reste à clore l'épique et ses tickets, là où la forge ne le fait pas seule.
-    if (pr.fusionnee) return [`FUSIONNEE ${pr.url}`, 'Déjà fusionnée.', ...(await cloturerEpique(forge, epique))].join('\n');
+    const [, genre, id] = BRANCHE_RING.exec(pr.branche) ?? [];
+    if (!id) throw new ErreurRing(`${pr.url} ne vient pas d'une branche Ring (ring/epique-<numéro> ou ring/correction-<numéro>).`);
+    const seuils = genre === 'correction' ? SEUILS_CORRECTION : SEUILS;
+    // Fusionnée par un humain : il reste à clore les issues, là où la forge ne le fait pas seule.
+    if (pr.fusionnee) return [`FUSIONNEE ${pr.url}`, 'Déjà fusionnée.', ...(await cloturer(forge, id))].join('\n');
     if (!pr.ouverte) throw new ErreurRing(`Cette pull request n'est plus ouverte : ${pr.url}`);
 
     const aCorriger = [];
@@ -859,7 +913,7 @@ export const commandes = {
     } catch {
       // Diff trop grand ou indisponible : criticite() le traite comme critique.
     }
-    const c = criticite({ changedFiles: pr.nbFichiers, additions: pr.ajouts, deletions: pr.suppressions, files: pr.fichiers.map((path) => ({ path })) }, diff);
+    const c = criticite({ changedFiles: pr.nbFichiers, additions: pr.ajouts, deletions: pr.suppressions, files: pr.fichiers.map((path) => ({ path })) }, diff, seuils);
     const taille = `${c.fichiers} fichier(s), ${c.lignes} ligne(s)`;
     const raisons = [...c.raisons, ...pr.blocages.map((b) => `${forge.libelle} : ${b}`)];
     // Le marquage est aussi un moyen pour l'humain d'exiger de fusionner lui-même.
@@ -872,7 +926,7 @@ export const commandes = {
           '',
           ...raisons.map((r) => `- ${texteBrut(r)}`),
           '',
-          `Seuils : plus de ${SEUILS.fichiers} fichiers, plus de ${SEUILS.lignes} lignes, ou un changement de base de données, de sécurité ou de dépendances.`,
+          `Seuils${genre === 'correction' ? ' d\'une correction' : ''} : plus de ${seuils.fichiers} fichiers, plus de ${seuils.lignes} lignes, ou un changement de base de données, de sécurité ou de dépendances.`,
         ].join('\n');
         await forge.commenterPR(n, `${texte}\n`);
       }
@@ -886,22 +940,22 @@ export const commandes = {
     }
     await forge.marquerPR(n, 'ring:fusion-auto', LABELS['ring:fusion-auto']);
     await forge.commenterPR(n, `Ring : fusion automatique. ${taille} ; ni base de données, ni sécurité, ni dépendances ; relecture sans constat grave ouvert ; vérifications au vert.\n`);
-    return [`FUSIONNEE ${pr.url}`, `${taille}.`, ...(await cloturerEpique(forge, epique))].join('\n');
+    return [`FUSIONNEE ${pr.url}`, `${taille}.`, ...(await cloturer(forge, id))].join('\n');
   },
 };
 
-/** Après la fusion : l'épique et ses tickets sont clos, même là où la forge ne le fait pas seule (Jira). */
-async function cloturerEpique(forge, idEpique) {
+/** Après la fusion : l'épique et ses tickets, ou la correction, sont clos, même là où la forge ne le fait pas seule (Jira). */
+async function cloturer(forge, id) {
   try {
     const donnees = await charger(forge);
-    const n = forge.lireId(idEpique, "Numéro d'épique");
-    const epique = donnees.epiques.find((e) => e.number === n);
-    if (!epique) return [];
-    const aFermer = [...donnees.tickets.filter((t) => t.parent?.number === n && ouverte(t)), ...(ouverte(epique) ? [epique] : [])];
+    const n = forge.lireId(id, "Numéro d'issue");
+    const livree = [...donnees.epiques, ...donnees.corrections].find((i) => i.number === n);
+    if (!livree) return [];
+    const aFermer = [...donnees.tickets.filter((t) => t.parent?.number === n && ouverte(t)), ...(ouverte(livree) ? [livree] : [])];
     for (const i of aFermer) await forge.fermer(i.number);
     return aFermer.length ? [`Clos : ${aFermer.map(ref).join(', ')}.`] : [];
   } catch (e) {
-    return [`ATTENTION : fusionnée, mais la clôture de l'épique a échoué : ${e.message}`];
+    return [`ATTENTION : fusionnée, mais la clôture des issues a échoué : ${e.message}`];
   }
 }
 
@@ -925,22 +979,23 @@ const AIDE = `Usage : ring.mjs [-C <dépôt>] <commande>
   setup [forge] [options]   choisit la forge : github, gitlab ou atlassian (sans argument : ce qui est détecté)
   init                      prépare le dépôt (accès, labels)
   statut [projet] [--json]  avancement et prochaine action (en données avec --json)
-  garde <étape> <numéro>    vérifie qu'une étape est ouverte (maquette, tickets, epique)
+  garde <étape> <numéro>    vérifie qu'une étape est ouverte (maquette, tickets, epique, correction)
   lire <issue>              affiche une issue, ses liens et ses commentaires
   creer <type> <titre> [--parent N] [--bloque-par A,B] [--corps fichier]
-                            crée une issue Ring (projet, decision, spec, maquette, epique, ticket)
+                            crée une issue Ring (projet, decision, spec, maquette, epique, ticket, correction)
+  adopter <issue>           fait d'une issue existante une correction Ring
   modifier <issue> --corps <fichier>       remplace la description
   commenter <issue> --corps <fichier>      ajoute un commentaire
   fermer <issue> [--commentaire <fichier>] clôt une issue
-  etiqueter <issue> ring:a-relire          marque un ticket réalisé
+  etiqueter <issue> ring:a-relire          marque un ticket ou une correction réalisé
   approuver <issue>         enregistre l'accord humain sur une spec ou une maquette
   verifier <fichier.json>   contrôle un découpage sans rien publier
   publier <fichier.json>    crée les épiques et les tickets
   suivant <épique>          prochain ticket à réaliser
-  prendre <issue>           marque une décision, une épique ou un ticket comme commencé
-  pr <branche> --titre T --corps <fichier> crée ou met à jour la pull request d'une épique
+  prendre <issue>           marque une décision, une épique, un ticket ou une correction comme commencé
+  pr <branche> --titre T --corps <fichier> crée ou met à jour la pull request d'une épique ou d'une correction
   constats <pr> <f.json>    publie les constats de la relecture sur la pull request
-  livrer <pr>               fusionne la pull request d'une épique si elle n'est pas critique`;
+  livrer <pr>               fusionne la pull request d'une épique ou d'une correction si elle n'est pas critique`;
 
 /**
  * `source` : une forge déjà construite, une fonction gh (GitHub), ou des lanceurs { gh, glab, twg } ;

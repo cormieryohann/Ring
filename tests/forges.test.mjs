@@ -12,7 +12,7 @@ import { blocConstats, executer, verifierConstats } from '../plugins/ring/script
 const CONFIG_ATLASSIAN = {
   version: 1,
   forge: 'atlassian',
-  jira: { projet: 'PROJ', statutFait: 'Terminé', types: { projet: 'Epic', decision: 'Task', spec: 'Task', maquette: 'Task', epique: 'Epic', ticket: 'Story' } },
+  jira: { projet: 'PROJ', statutFait: 'Terminé', types: { projet: 'Epic', decision: 'Task', spec: 'Task', maquette: 'Task', epique: 'Epic', ticket: 'Story', correction: 'Bug' } },
   bitbucket: { workspace: 'ws', depot: 'app', strategie: 'squash' },
 };
 
@@ -467,7 +467,7 @@ test('setup devine la forge, écrit la configuration et prépare la forge choisi
     assert.equal(t.issues.get(1).type, 'Epic');
 
     const g = fauxGitlab();
-    assert.match(await executer(['setup', 'gitlab'], { glab: g.glab }, {}, dossier), /g\/app est prêt \(11 label\(s\) créé\(s\)\)/);
+    assert.match(await executer(['setup', 'gitlab'], { glab: g.glab }, {}, dossier), /g\/app est prêt \(12 label\(s\) créé\(s\)\)/);
     assert.deepEqual(JSON.parse(await readFile(join(dossier, '.ring', 'config.json'), 'utf8')), { version: 1, forge: 'gitlab' });
   } finally {
     await rm(dossier, { recursive: true });

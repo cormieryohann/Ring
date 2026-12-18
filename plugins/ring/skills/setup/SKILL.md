@@ -34,7 +34,7 @@ Si la session n'est pas dans un dépôt Git, ou si la demande en désigne un aut
 
    - **Projet Jira** où Ring écrit ses issues, par sa clé (`PROJ` par exemple). Un projet seulement : les épiques et tickets de Ring y vivent tous.
    - **Statut d'un ticket terminé**, tel qu'il s'écrit dans le workflow du projet (« Terminé », « Done »…). Pour un ticket existant, `twg --mode user jira workitem transition --id <CLÉ-1> -o json`, sans `--transition-id`, liste les transitions sans rien changer. Ne propose pas un statut d'abandon (« Annulé ») : Jira le classe aussi comme terminé.
-   - **Types de tickets**, seulement s'ils diffèrent des valeurs par défaut : `projet=Epic, epique=Epic, ticket=Story, decision=Task, spec=Task, maquette=Task`. Un projet en français dit souvent `Récit` et `Tâche` : vérifie avec `twg --mode user jira space issue-types --id-or-key <CLÉ> -o json`.
+   - **Types de tickets**, seulement s'ils diffèrent des valeurs par défaut : `projet=Epic, epique=Epic, ticket=Story, decision=Task, spec=Task, maquette=Task, correction=Bug`. Le type choisi pour `correction` doit exister dans le projet Jira. Un projet en français dit souvent `Récit` et `Tâche` : vérifie avec `twg --mode user jira space issue-types --id-or-key <CLÉ> -o json`.
 
    Le dépôt Bitbucket et son workspace viennent du dépôt distant `origin`. S'il n'est pas sur Bitbucket, demande-les.
 6. **Configuration.** Lance la commande correspondante :
