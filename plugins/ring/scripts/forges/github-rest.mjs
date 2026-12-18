@@ -179,7 +179,9 @@ export function forgeGithubRest(gh) {
       const [fichiers, checks, statuts] = await Promise.all([
         pages(`${DEPOT}/pulls/${n}/files`),
         sha ? pages(`${DEPOT}/commits/${sha}/check-runs`, (x) => x?.check_runs) : [],
-        sha ? json(`${DEPOT}/commits/${sha}/status`) : null,
+        // Un jeton d'application sans le droit « Commit statuses » ne lit pas les anciens statuts (403) : on s'en tient
+        // aux checks. La protection de branche de GitHub exige toujours les statuts obligatoires au moment de fusionner.
+        sha ? json(`${DEPOT}/commits/${sha}/status`).catch((e) => (/HTTP 403|not accessible/i.test(e.message) ? null : Promise.reject(e))) : null,
       ]);
       const rollup = [
         ...checks.map((c) => ({ name: c.name, status: majuscules(c.status), conclusion: majuscules(c.conclusion) })),

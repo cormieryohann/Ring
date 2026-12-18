@@ -281,7 +281,11 @@ function fauxGithubRest({ login = 'alice' } = {}) {
         return '{}';
       }
       case 'GET commits/:sha/check-runs': return json({ total_count: 0, check_runs: [...prs.values()].find((p) => p.head.sha === r[1]).checks });
-      case 'GET commits/:sha/status': return json({ statuses: [...prs.values()].find((p) => p.head.sha === r[1]).statuts });
+      case 'GET commits/:sha/status': {
+        const pr = [...prs.values()].find((p) => p.head.sha === r[1]);
+        if (pr.statutsInterdits) throw new Error('gh: Resource not accessible by integration (HTTP 403)');
+        return json({ statuses: pr.statuts });
+      }
       default: throw new Error(`Appel inattendu : ${methode} ${args[1]}`);
     }
   };
@@ -624,4 +628,13 @@ test('GitHub REST : choisi d\'office dans une session cloud, ou à la demande', 
   assert.equal(apiRestDemandee({ CLAUDE_CODE_REMOTE: 'true', RING_GITHUB_API: 'gh' }), false);
   assert.equal(apiRestDemandee({ RING_GITHUB_API: 'rest' }), true);
   assert.equal(apiRestDemandee({}), false);
+});
+
+test('GitHub REST : des statuts de commit illisibles (403) n\'empêchent pas de lire la pull request', async () => {
+  const g = fauxGithubRest();
+  const forge = forgeGithubRest(g.gh);
+  const { numero } = await forge.creerPR({ branche: 'ring/epique-4', titre: 'Gérer', corps: 'Closes #4' });
+  Object.assign(g.prs.get(numero), { statutsInterdits: true, checks: [{ name: 'ci', status: 'completed', conclusion: 'failure' }] });
+  const pr = await forge.voirPR(numero);
+  assert.deepEqual(pr.verifications, { echecs: ['ci'], enCours: [] });
 });
